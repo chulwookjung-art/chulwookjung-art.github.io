@@ -1,6 +1,6 @@
 // 회의록 문서. 앱 화면과 내보낸 HTML 파일이 이 파일 하나를 함께 쓴다.
 // 다른 파일을 불러오지 않고, 글자는 항상 textContent로만 넣는다.
-// 줄 종류(k): t 제목, o 개요, a 안건, l 안건 설명, p 주요 내용, s 세부, d 결정, g 챙길 일, 없음 = 양식으로 만든 줄
+// 줄 종류(k): t 제목, o 개요, a 안건, l 안건 설명, p 주요 내용, s 세부, e 기타 사항, d 결정, g 챙길 일, 없음 = 양식으로 만든 줄
 const clean = s => String(s ?? '').replace(/\s*\/\/\s*/g, ' ').replace(/\s+/g, ' ').trim();
 const phrases = s => String(s ?? '').split(/\s*\/\/\s*/).map(clean).filter(Boolean);
 const mk = (k, text, refs, more) => ({ k, x: clean(text), ph: phrases(text), refs: (refs || []).map(n => n - 1), ...more });
@@ -14,6 +14,7 @@ export function minutesLines(d, info) {
     out.push(mk('a', t.headline, t.refs)); if (clean(t.lead)) out.push(mk('l', t.lead, t.refs));
     for (const p of arr(t.points)) { out.push(mk('p', p.text, p.refs)); for (const s of arr(p.details)) out.push(mk('s', s.text, s.refs)); }
   }
+  for (const x of arr(d.etc)) out.push(mk('e', x.text, x.refs));
   for (const x of arr(d.decisions)) out.push(mk('d', x.text, x.refs));
   for (const x of arr(d.todos)) out.push(mk('g', x.text, x.refs, { who: clean(x.who), due: clean(x.due), open: !!x.open }));
   return out;
@@ -37,8 +38,9 @@ export function toText(doc, notes = true) {
   if (!L.some(l => l.k)) return L.map(l => l.x + note(l)).join('\n');
   const of = k => L.filter(l => k.includes(l.k)), out = [of('t').map(l => l.x + note(l)).join('\n')]; let n = 0;
   if (of('o').length) out.push('\n■ 회의 개요', ...of('o').map(l => hang(' ', '- ', [`${l.lab} : ${parts(l)[0]}`, ...parts(l).slice(1)]) + note(l)));
-  const body = of('alps'); if (body.length) out.push('\n■ 안건별 정리');
+  const body = of('alps'); if (body.length || of('e').length) out.push('\n■ 안건별 정리');
   body.forEach(l => out.push((l.k === 'a' ? (n ? '\n' : '') + hang('', `${++n}. `, parts(l)) : l.k === 'l' ? hang('   ', '', parts(l)) : l.k === 'p' ? hang('   ', '▪ ', parts(l)) : hang('      ', '└ ', parts(l))) + note(l)));
+  if (of('e').length) out.push('\n※ 기타 사항', ...of('e').map(l => hang('   ', '▪ ', parts(l)) + note(l)));
   out.push('\n■ 결정 사항', ...(of('d').length ? of('d').map(l => hang(' ', '▪ ', parts(l)) + note(l)) : [' ▪ ' + NONE.d]));
   out.push('\n■ 챙길 일', ...(of('g').length ? of('g').map(l => hang(' ', '▪ ', [...(l.open ? ['(미결) ' + parts(l)[0], ...parts(l).slice(1)] : parts(l)), tail(l)]) + note(l)) : [' ▪ ' + NONE.g]));
   return out.join('\n') + '\n';
@@ -78,6 +80,7 @@ export function toDocx(doc, notes = true) {
     if (of('o').length) b += head('회의 개요') + table([1700, 7938], of('o').map(l => cell(1700, para(run(l.lab, { b: 1 }), { before: 40, after: 40 }), 'EEF3FF') + cell(7938, para(run(l.x), { before: 40, after: 40 }, l.c))));
     if (of('alps').length) b += head('안건별 정리');
     for (const l of of('alps')) b += l.k === 'a' ? item(`${++n}.`, l.x, 400, { b: 1, sz: 12, hang: 400, before: 200, next: 1 }, l.c) : l.k === 'l' ? para(run(l.x, { color: '475569' }), { left: 400 }, l.c) : l.k === 'p' ? item('▪', l.x, 680, {}, l.c) : item('└', l.x, 1020, { sz: 9.5, color: '475569' }, l.c);
+    if (of('e').length) b += para(run('※ 기타 사항', { b: 1, sz: 12 }), { before: 200, next: 1 }) + of('e').map(l => item('▪', l.x, 680, {}, l.c)).join('');
     b += head('결정 사항') + (of('d').map(l => item('▪', l.x, 280, {}, l.c)).join('') || para(run(NONE.d)));
     b += head('챙길 일') + (of('g').length ? table([5838, 1900, 1900], [['할 일', '담당', '기한'].map((s, i) => cell([5838, 1900, 1900][i], para(run(s, { b: 1 }), { before: 40, after: 40 }), 'EEF3FF')).join(''), ...of('g').map(l => cell(5838, para((l.open ? run('(미결) ', { b: 1, color: '9A4A00' }) : '') + run(l.x), { before: 40, after: 40 }, l.c)) + cell(1900, para(run(l.who || '담당 미정'), { before: 40, after: 40 })) + cell(1900, para(run(l.due || '기한 미정'), { before: 40, after: 40 })))]) : para(run(NONE.g)));
   }
@@ -168,7 +171,7 @@ export function mountDoc(root, doc, opt = {}) {
       i.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) go(); }; out.push(el('p', { className: 'talk' }, i, el('button', { className: 'pill blue', textContent: '남기기', onclick: go })));
     }
     if (edit) {
-      const T = { a: '안건 지우기' }, more = { p: ['주요 내용', 'p'], l: ['주요 내용', 'p'], s: ['세부', 's'], d: ['결정 사항', 'd'], g: ['챙길 일', 'g'] }[l.k];
+      const T = { a: '안건 지우기' }, more = { p: ['주요 내용', 'p'], l: ['주요 내용', 'p'], s: ['세부', 's'], e: ['기타 사항', 'e'], d: ['결정 사항', 'd'], g: ['챙길 일', 'g'] }[l.k];
       out.push(el('p', { className: 'tools' }, more ? el('button', { textContent: `＋ ${more[0]}`, onclick: () => add(l, blank(more[1])) }) : null, l.k === 'p' ? el('button', { textContent: '＋ 세부', onclick: () => add(l, blank('s')) }) : null, !l.k ? el('button', { textContent: '＋ 줄', onclick: () => add(l, { x: '', mine: true }) }) : null, l.k === 't' || l.k === 'o' ? null : el('button', { textContent: T[l.k] || '지우기', onclick: () => kill(l) })));
     }
     return out;
@@ -195,13 +198,14 @@ export function mountDoc(root, doc, opt = {}) {
     const kids = [];
     if (K) {
       const topics = []; for (const l of of('alps')) l.k === 'a' || !topics.length ? topics.push([l]) : topics.at(-1).push(l);
-      const O = of('o').filter(l => l !== sum), D = of('d'), G = of('g'), kpi = (n, s, c) => el('div', { className: 'kpi ' + c }, el('b', { textContent: n }), el('span', { textContent: s }));
+      const O = of('o').filter(l => l !== sum), E = of('e'), D = of('d'), G = of('g'), kpi = (n, s, c) => el('div', { className: 'kpi ' + c }, el('b', { textContent: n }), el('span', { textContent: s }));
       kids.push(
         el('div', { className: 'kpis' }, kpi(topics.length, '안건', 'bl'), kpi(D.length, '결정', 'ok'), kpi(G.filter(g => !g.open).length, '챙길 일', ''), kpi(G.filter(g => g.open).length, '미결', 'wa')),
         sum ? card('ins', '한 줄 요약', null, row(sum, 'big', '')) : null,
         card('', '회의 개요', null, ...O.map(l => el('div', { className: 'ov' }, el('span', { className: 'lab', textContent: l.lab }), row(l, '', '')))),
         ...topics.map((t, i) => card('topic', null, null, ...t.map(l => l.k === 'a' ? row(l, 'hl', String(i + 1)) : l.k === 'l' ? row(l, 'lead', '') : l.k === 'p' ? row(l, 'pt', '▪') : row(l, 'sb', '└')))),
         edit ? el('p', { className: 'tools' }, el('button', { textContent: '＋ 안건', onclick: () => add(of('alpso').at(-1), blank('a'), blank('l'), blank('p')) })) : null,
+        E.length ? card('topic', '※ 기타 사항', E.length, ...E.map(l => row(l, 'pt', '▪'))) : edit ? el('p', { className: 'tools' }, el('button', { textContent: '＋ 기타 사항', onclick: () => add(null, blank('e')) })) : null,
         el('div', { className: 'two' },
           card('', '결정 사항', D.length, ...(D.length ? D.map(l => row(l, 'pt', '✓')) : [el('p', { className: 'none', textContent: NONE.d })]), edit && !D.length ? el('p', { className: 'tools' }, el('button', { textContent: '＋ 결정 사항', onclick: () => add(null, blank('d')) })) : null),
           card('', '챙길 일', G.length, ...(G.length ? G.map(l => row(l, 'pt', '▪', el('span', { className: 'meta' }, edit ? el('button', { className: 'st ' + (l.open ? 'wa' : 'of'), textContent: l.open ? '미결' : '할 일', title: '눌러서 바꾸기', onclick: () => { l.open = !l.open; l.mine = true; changed(); draw(); } }) : l.open ? el('span', { className: 'st wa', textContent: '미결' }) : null, el('span', { className: 'st ' + (l.who ? 'bl' : 'of') }, text(l, 'who', '담당 미정')), el('span', { className: 'st ' + (l.due ? 'bl' : 'of') }, text(l, 'due', '기한 미정'))))) : [el('p', { className: 'none', textContent: NONE.g })]), edit && !G.length ? el('p', { className: 'tools' }, el('button', { textContent: '＋ 챙길 일', onclick: () => add(null, blank('g')) })) : null)));

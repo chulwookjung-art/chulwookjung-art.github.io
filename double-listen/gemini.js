@@ -10,7 +10,7 @@ const ITEM = obj({ text: S, refs: REFS }, ['text', 'refs']);
 const LINES = arr(ITEM);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-const b64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(new Error('조각을 읽지 못했습니다.')); r.readAsDataURL(blob); });
+export const b64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(new Error('조각을 읽지 못했습니다.')); r.readAsDataURL(blob); });
 
 async function call(cfg, body, tries = 4) {
   body = JSON.stringify(body); let last; // 소리가 든 큰 글이라 한 번만 만든다

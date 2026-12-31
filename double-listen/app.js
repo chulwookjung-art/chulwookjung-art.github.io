@@ -1,8 +1,8 @@
 import { plain, parseTranscript, mergeLines, compare, parseGlossary, formatGlossary, applyRules, applyPatches, gaps, pickVoices, lineText, bothText, splits, groupOf, setSide, choose, unchoose, whenSaid, lesson, clock, norm } from './core.js';
 import { openAudio, planParts, encodePart, cutMp3 } from './audio.js';
 import { hasForms, parseForms, dateFromName, isMust, isEnglish, numbered, checkNumbers, makeBackup, readBackup, BASE, rawText, claudeText, notGlossary, decodeText, readTranscript } from './notes.js';
-import { listen, suggestNames, checkKey, costWon, fillForm, minutes, askAbout, translate, decide, chatPrompt, chatListen, readAnswer, MODELS } from './gemini.js';
-import { el, mountDoc, minutesLines, toText, toHtml, saveBlob, edited } from './doc.js';
+import { listen, suggestNames, checkKey, costWon, fillForm, minutes, askAbout, translate, decide, chatPrompt, chatListen, readAnswer, b64, MODELS } from './gemini.js';
+import { el, mountDoc, minutesLines, toText, toHtml, fontCss, saveBlob, edited } from './doc.js';
 import { about, keyGuide, perHour, won } from './about.js';
 import * as db from './store.js';
 
@@ -261,7 +261,8 @@ function textSheet({ given = '', file = '', ai = false } = {}) {
 $('from-text').onclick = () => textSheet(); $('from-ai').onclick = () => textSheet({ ai: true });
 const saveRaw = r => download(`${r.name}_녹취원본.txt`, '\uFEFF' + rawText(r, dateFromName(r.name)));
 let src; // 내보내는 HTML 안에 함께 담을 화면 코드
-const docSrc = () => src ||= Promise.all(['doc.js', 'doc.css'].map(async f => (await fetch(f)).text())).then(([js, css]) => ({ js, css })).catch(e => { src = null; throw e; });
+const fontFiles = () => Promise.all([['400 500', 'Regular'], ['600 700', 'Bold']].map(async ([w, f]) => { const r = await fetch(`fonts/Pretendard-${f}.woff2`); if (!r.ok) throw 0; return [w, await b64(await r.blob())]; })).then(fontCss, () => ''); // 못 받아도 회의록은 만든다
+const docSrc = () => src ||= Promise.all([...['doc.js', 'doc.css'].map(async f => (await fetch(f)).text()), fontFiles()]).then(([js, css, font]) => ({ js, css, font })).catch(e => { src = null; throw e; });
 /** 변환이 끝나면 녹취 원본과 회의록을 늘 파일로 남긴다 */
 async function saveFiles(r) {
   saveRaw(r); const s = await docSrc();

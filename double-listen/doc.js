@@ -106,11 +106,13 @@ export function toDocx(doc, notes = true) {
 }
 
 /* ---------- HTML 파일 ---------- */
+/** HTML 파일에 담을 글꼴. files: [[굵기, base64]] */
+export const fontCss = files => files.map(([w, d]) => `@font-face{font-family:Pretendard;font-weight:${w};src:url(data:font/woff2;base64,${d}) format("woff2")}`).join('\n');
 /** 혼자서 열리는 HTML. 그 안에서도 고치고, 코멘트하고, 다른 형태로 바꿀 수 있다 */
 export function toHtml(doc, file, src) {
   // 녹음과 이어지는 시간 정보는 담지 않는다
   const data = JSON.stringify({ doc: { ...doc, lines: doc.lines.map(({ refs, ...l }) => l) }, file }).replace(/</g, '\\u003c'), js = src.js.replace(/^export /gm, '');
-  return `<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${xml(doc.lines.find(l => l.k === 't')?.x || file)}</title>\n<style id="doc-css">${src.css}</style></head>\n<body class="docpage"><div id="doc"></div>\n<script type="application/json" id="doc-data">${data}<\/script>\n<script type="module" id="doc-js">${js}\n${src.started ? '' : `{ const D = JSON.parse(document.getElementById('doc-data').textContent); mountDoc(document.getElementById('doc'), D.doc, { file: D.file, src: { css: document.getElementById('doc-css').textContent, js: document.getElementById('doc-js').textContent, started: true }, alone: true }); }`}<\/script></body></html>`;
+  return `<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${xml(doc.lines.find(l => l.k === 't')?.x || file)}</title>\n${src.font ? `<style id="doc-font">${src.font}</style>\n` : ''}<style id="doc-css">${src.css}</style></head>\n<body class="docpage"><div id="doc"></div>\n<script type="application/json" id="doc-data">${data}<\/script>\n<script type="module" id="doc-js">${js}\n${src.started ? '' : `{ const D = JSON.parse(document.getElementById('doc-data').textContent); mountDoc(document.getElementById('doc'), D.doc, { file: D.file, src: { css: document.getElementById('doc-css').textContent, js: document.getElementById('doc-js').textContent, font: document.getElementById('doc-font')?.textContent, started: true }, alone: true }); }`}<\/script></body></html>`;
 }
 
 /** 사람이 손댄 문서인가 (다시 만들 때 물어보려고) */

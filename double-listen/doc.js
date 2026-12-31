@@ -129,16 +129,20 @@ export function mountDoc(root, doc, opt = {}) {
   let edit = false, notes = true, talk = null, draft = '', one = null, dirty = false, edits = 0, naming = false, file = opt.file || '회의록';
   const HINT = opt.hint || '글은 두 번, 담당과 기한은 한 번 누르면 고칩니다. 말풍선은 코멘트입니다.';
   const changed = () => { dirty = true; edits++; unsaved.hidden = !opt.alone; opt.onChange?.(); }, L = () => doc.lines, of = k => L().filter(l => l.k && k.includes(l.k));
+  /** 적던 코멘트를 남긴다. '남기기'를 누르지 않고 저장해도 사라지지 않게 */
+  const leave = () => { if (talk && draft.trim()) { talk.c = [...(talk.c || []), { x: draft.trim(), at: Date.now() }]; changed(); } talk = null; draft = ''; };
   const KIDS = { a: 'lpswn', l: 'wn', p: 'swn', s: 'wn' }, below = l => { const i = L().indexOf(l); let n = 1; while (KIDS[l.k] && L()[i + n]?.k && KIDS[l.k].includes(L()[i + n].k)) n++; return n; }; // 딸린 줄까지 몇 줄인가
-  const kill = l => { const i = L().indexOf(l), n = below(l); L().splice(i, n); doc.touched = true; changed(); draw(); };
+  const kill = l => { leave(); const i = L().indexOf(l), prev = L()[i - 1], cut = L().splice(i, below(l)); doc.touched = true; changed(); draw();
+    clearTimeout(kill.t); undo.hidden = false; undo.firstChild.textContent = cut.length > 1 ? `딸린 줄까지 ${cut.length}줄을 지웠습니다` : '지웠습니다'; kill.t = setTimeout(() => { undo.hidden = true; }, 8000);
+    undo.lastChild.onclick = () => { undo.hidden = true; L().splice(L().indexOf(prev) + 1, 0, ...cut); changed(); draw(); };
+  };
+  const undo = el('div', { className: 'unsaved undo', hidden: true }, el('span'), el('button', { className: 'pill', textContent: '되돌리기' })); undo.setAttribute('role', 'status');
   const add = (after, ...ls) => { let i = after == null ? L().length : L().indexOf(after) + (ls[0].k === after.k ? below(after) : 1); if (after && 'ps'.includes(ls[0].k || '-')) while ('wn'.includes(L()[i]?.k || '-')) i++; L().splice(i, 0, ...ls); changed(); draw(); const s = root.querySelectorAll('[contenteditable]'); [...s].find(x => !x.textContent)?.focus(); };
   const blank = (k, more) => ({ k, x: '', ph: [], mine: true, ...more });
 
   /** 빈 줄을 지운다. 아래 내용이 남아 있는 안건·주요 내용은 지우지 않는다 (앞 안건에 붙어 버리므로) */
   const tidy = () => { const A = L(), keep = i => { const kids = { a: KIDS.a, p: KIDS.p }[A[i].k]; for (let j = i + 1; kids && A[j]?.k && kids.includes(A[j].k); j++) if (A[j].x.trim()) return true; return false; }; A.forEach((l, i) => { if (l.k && !l.x.trim() && keep(i)) l.x = l.k === 'a' ? '(안건 제목 없음)' : '(내용 없음)'; }); let gone = false; doc.lines = A.filter(l => { if (!l.k) return true; if (l.x.trim()) return !(gone && 'wn'.includes(l.k)) && !(gone = false); gone = 'ls'.includes(l.k) || (gone && 'wn'.includes(l.k)); return false; }); }; // 지운 줄에 딸린 *·※도 함께 지운다
 
-  /** 적던 코멘트를 남긴다. '남기기'를 누르지 않고 저장해도 사라지지 않게 */
-  const leave = () => { if (talk && draft.trim()) { talk.c = [...(talk.c || []), { x: draft.trim(), at: Date.now() }]; changed(); } talk = null; draft = ''; };
   /* 다른 이름으로 저장: 컴퓨터에서는 저장 위치를 고르고, 폰에서는 이름을 적어 내려받는다 */
   const page = name => new Blob([toHtml(doc, name, opt.src)], { type: 'text/html' }), saved = (name, at) => { file = name; naming = false; if (at === edits) { dirty = false; unsaved.hidden = true; } draw(); say(`${name}.html로 저장했습니다.`); };
   const askName = () => { naming = true; draw(); const i = root.querySelector('.naming input'); i?.focus(); i?.select(); i?.scrollIntoView({ block: 'center' }); };
@@ -169,9 +173,10 @@ export function mountDoc(root, doc, opt = {}) {
     return e;
   };
   const icon = d => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s; };
-  const TALK = 'M20 4H4v12h4v4l5-4h7z';
+  const TALK = 'M20 4H4v12h4v4l5-4h7z', CROSS = 'M6 6l12 12M18 6L6 18';
   const side = l => el('span', { className: 'side' },
-    el('button', { className: 'say' + (l.c?.length ? ' on' : ''), ariaLabel: '코멘트', title: '코멘트', onclick: () => { const again = talk === l; leave(); talk = again ? null : l; draw(); root.querySelector('.talk input')?.focus(); } }, icon(TALK)));
+    el('button', { className: 'say' + (l.c?.length ? ' on' : ''), ariaLabel: '코멘트', title: '코멘트', onclick: () => { const again = talk === l; leave(); talk = again ? null : l; draw(); root.querySelector('.talk input')?.focus(); } }, icon(TALK)),
+    !l.k || 'toa'.includes(l.k) ? null : el('button', { className: 'say del', ariaLabel: `지우기: ${l.x.slice(0, 20)}`, title: '지우기', onclick: () => kill(l) }, icon(CROSS)));
   const under = l => {
     const out = [];
     if (l.bad?.length) out.push(el('p', { className: 'chk', textContent: `녹취에 없는 숫자: ${l.bad.join(', ')}` }));
@@ -183,7 +188,7 @@ export function mountDoc(root, doc, opt = {}) {
     }
     if (edit) {
       const T = { a: '안건 지우기' }, more = { p: ['주요 내용', 'p'], l: ['주요 내용', 'p'], s: ['세부', 's'], e: ['기타 사항', 'e'], d: ['결정 사항', 'd'], g: ['챙길 일', 'g'], n: ['참고', 'n'], w: ['용어', 'w'], z: ['용어', 'z'] }[l.k];
-      out.push(el('p', { className: 'tools' }, more ? el('button', { textContent: `＋ ${more[0]}`, onclick: () => add(l, blank(more[1])) }) : null, l.k === 'p' ? el('button', { textContent: '＋ 세부', onclick: () => add(l, blank('s')) }) : null, 'ps'.includes(l.k || '-') ? el('button', { textContent: '＋ ※ 참고', onclick: () => add(l, blank('n')) }) : null, 'lps'.includes(l.k || '-') ? el('button', { textContent: '＋ * 용어', onclick: () => add(l, blank('w')) }) : null, !l.k ? el('button', { textContent: '＋ 줄', onclick: () => add(l, { x: '', mine: true }) }) : null, l.k === 't' || l.k === 'o' ? null : el('button', { textContent: T[l.k] || '지우기', onclick: () => kill(l) })));
+      out.push(el('p', { className: 'tools' }, more ? el('button', { textContent: `＋ ${more[0]}`, onclick: () => add(l, blank(more[1])) }) : null, l.k === 'p' ? el('button', { textContent: '＋ 세부', onclick: () => add(l, blank('s')) }) : null, 'ps'.includes(l.k || '-') ? el('button', { textContent: '＋ ※ 참고', onclick: () => add(l, blank('n')) }) : null, 'lps'.includes(l.k || '-') ? el('button', { textContent: '＋ * 용어', onclick: () => add(l, blank('w')) }) : null, !l.k ? el('button', { textContent: '＋ 줄', onclick: () => add(l, { x: '', mine: true }) }) : null, l.k && l.k !== 'a' ? null : el('button', { textContent: T[l.k] || '지우기', onclick: () => kill(l) })));
     }
     return out;
   };
@@ -223,7 +228,7 @@ export function mountDoc(root, doc, opt = {}) {
         of('z').length ? card('', '용어 정리', of('z').length, ...of('z').map(l => row(l, 'pt', '*'))) : null);
     } else kids.push(card('', null, null, ...L().map(l => row(l, 'raw', ''))));
     root.className = 'doc';
-    root.replaceChildren(el('header', {}, el('span', { className: 'tag', textContent: doc.name || '회의록' }), title ? el('h1', {}, text(title)) : null, acts, box, bar, doc.left ? el('p', { className: 'chk', textContent: `녹취에서 확인하지 않은 곳이 ${doc.left}개 있을 때 만들었습니다.` }) : null, bad ? el('p', { className: 'chk', textContent: `숫자 ${bad}개를 확인해 주세요.` }) : null), ...kids.filter(Boolean), unsaved);
+    root.replaceChildren(el('header', {}, el('span', { className: 'tag', textContent: doc.name || '회의록' }), title ? el('h1', {}, text(title)) : null, acts, box, bar, doc.left ? el('p', { className: 'chk', textContent: `녹취에서 확인하지 않은 곳이 ${doc.left}개 있을 때 만들었습니다.` }) : null, bad ? el('p', { className: 'chk', textContent: `숫자 ${bad}개를 확인해 주세요.` }) : null), ...kids.filter(Boolean), undo, unsaved);
   }
   draw();
   if (opt.alone) addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });

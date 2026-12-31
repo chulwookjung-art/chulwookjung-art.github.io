@@ -3,7 +3,7 @@ import { openAudio, planParts, encodePart, cutMp3 } from './audio.js';
 import { hasForms, parseForms, dateFromName, isMust, isEnglish, numbered, checkNumbers, makeBackup, readBackup, BASE, rawText, claudeText, notGlossary, decodeText, readTranscript } from './notes.js';
 import { listen, suggestNames, checkKey, costWon, fillForm, minutes, askAbout, translate, decide, chatPrompt, chatListen, readAnswer, b64, MODELS } from './gemini.js';
 import { el, mountDoc, minutesLines, toText, toHtml, fontCss, saveBlob, edited } from './doc.js';
-import { about, keyGuide, perHour, won } from './about.js';
+import { about, keyGuide, perHour, yearly, won } from './about.js';
 import * as db from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -11,7 +11,7 @@ const toast = m => { $('toast').textContent = m; $('toast').classList.add('on');
 const day = id => new Date(id).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 let rec = null, live = null, busy = null, playing = -1, urls = [], tab = -1;
 
-const how = () => about($('about'), db.settings.get()); $('how').onclick = how;
+const how = () => about($('about'), db.settings.get()); $('how').onclick = how; $('compare').onclick = () => about($('about'), db.settings.get(), 'a-sub');
 const keys = () => keyGuide($('about')); $('key-how').onclick = keys;
 
 /** 기본 용어집. 첫 화면은 기다리지 않고, 용어를 쓰는 일만 기다린다. 없어도 앱은 돌아간다 */
@@ -27,7 +27,7 @@ let all = [];
 function mode(pick) {
   if (pick != null) db.settings.set({ mode: pick });
   const s = db.settings.get(), m = s.mode, p = { pro: s.model.includes('pro'), twice: s.twice }, save = m === 'save';
-  $('choose').hidden = !!m; $('begin').hidden = !m; $('intro').open = !m; $('won-easy').textContent = `1시간에 ${won(perHour(p))}`;
+  $('choose').hidden = !!m; $('begin').hidden = !m; $('intro').open = !m; $('won-easy').textContent = `1시간에 ${won(perHour(p))}`; $('year-easy').textContent = yearly(p); $('year-save').textContent = `이 앱이 녹음을 듣게 하면 1시간에 ${won(perHour({ ...p, only: true }))}`;
   $('mode-name').textContent = save ? '구독으로 아끼기' : '간편하게'; $('save-ways').hidden = !save; $('begin').classList.toggle('save', save); $('setup').hidden = save || !!s.key;
   $('pick-name').textContent = save ? '이 앱이 녹음을 듣게 할게요' : '녹음 고르기';
   $('pick-why').textContent = save ? `두 번 들어 가장 정확합니다 · API 키 필요 · 1시간에 ${won(perHour({ ...p, only: true }))}` : "휴대폰 녹음 앱에서 '공유 → 두번듣기'도 됩니다";
@@ -568,7 +568,7 @@ function settings() {
   } });
   const add = el('textarea', { placeholder: '여기에 붙여넣기\n\n김민수, 한빛건설\n한빈 → 한빛 (건설, 계약)', ariaLabel: '용어 붙여넣기' });
   D.replaceChildren(el('h2', { textContent: '설정' }),
-    el('h3', { textContent: '제미나이 API 키' }), el('p', { className: 'hint' }, '구글 AI Studio에서 만듭니다. 키는 이 기기에만 저장되고, 구글로만 전송됩니다. ', el('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener', textContent: '키 만들기' }), ' · ', el('button', { className: 'link', textContent: '만드는 방법 보기', onclick: keys })),
+    el('h3', { textContent: '제미나이 API 키' }), el('p', { className: 'hint' }, '구글 AI Studio에서 만듭니다. 키는 이 휴대폰에만 저장되고, 변환할 때 구글로만 전송됩니다. 다른 사람이 이 앱을 써도 내 요금은 나가지 않습니다. ', el('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener', textContent: '키 만들기' }), ' · ', el('button', { className: 'link', textContent: '만드는 방법 보기', onclick: keys })),
     el('div', { className: 'row' }, key, el('button', { textContent: '저장', onclick: async e => { e.target.disabled = true; const m = await checkKey(key.value.trim()); e.target.disabled = false; if (m) return toast(m); db.settings.set({ key: key.value.trim() }); $('setup').hidden = true; toast('키를 저장했습니다.'); if (await shared()) { $('settings').close(); receive(); } } })),
     el('p', { className: 'hint', textContent: '결제를 설정한 유료 키로 보낸 내용은 구글의 AI 학습에 쓰이지 않습니다. 무료 키는 쓰일 수 있으니 업무 녹음에는 쓰지 마세요.' }), el('button', { className: 'link', textContent: '처리 과정·비용·정보 보호 보기', onclick: how }),
     el('h3', { textContent: '받아쓰기' }), model, el('p', { className: 'hint', textContent: '보통은 Flash면 충분합니다. Pro는 더 비싸고 느리니, Flash 결과가 많이 틀린 녹음에만 써 보세요.' }), el('label', { className: 'chk' }, twice, '두 번 듣고 비교하기'), el('p', { className: 'hint', textContent: '숫자나 계약이 걸린 회의는 켜세요. 가벼운 회의는 끄면 듣는 비용이 절반이지만, 틀린 곳이 표시되지 않습니다.' }), cost, el('label', { className: 'chk' }, el('input', { type: 'checkbox', checked: s.autosave, onchange: e => db.settings.set({ autosave: e.target.checked }) }), '변환이 끝나면 녹취 원본과 회의록을 파일로 저장하기'), el('p', { className: 'hint', textContent: '앱을 지워도 기록이 남게 하려면 켜 두세요. 폰의 다운로드 폴더에 저장됩니다.' }),

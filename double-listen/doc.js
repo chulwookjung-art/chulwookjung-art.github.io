@@ -114,7 +114,7 @@ export const saveBlob = (name, blob) => { const u = URL.createObjectURL(blob); e
  */
 export function mountDoc(root, doc, opt = {}) {
   let edit = false, notes = true, talk = null, draft = '', one = null, dirty = false, edits = 0, naming = false, file = opt.file || '회의록';
-  const HINT = opt.hint || '글을 두 번 누르면 고치고, 말풍선을 누르면 코멘트를 답니다.';
+  const HINT = opt.hint || '글은 두 번, 담당과 기한은 한 번 누르면 고칩니다. 말풍선은 코멘트입니다.';
   const changed = () => { dirty = true; edits++; unsaved.hidden = !opt.alone; opt.onChange?.(); }, L = () => doc.lines, of = k => L().filter(l => l.k && k.includes(l.k));
   const kill = l => { const i = L().indexOf(l); let n = 1; if (l.k === 'a') while (L()[i + n] && 'lps'.includes(L()[i + n].k)) n++; if (l.k === 'p') while (L()[i + n]?.k === 's') n++; L().splice(i, n); doc.touched = true; changed(); draw(); };
   const add = (after, ...ls) => { let i = after == null ? L().length : L().indexOf(after) + 1; if (after?.k === 'p' && ls[0].k === 'p') while (L()[i]?.k === 's') i++; L().splice(i, 0, ...ls); changed(); draw(); const s = root.querySelectorAll('[contenteditable]'); [...s].find(x => !x.textContent)?.focus(); };
@@ -138,9 +138,9 @@ export function mountDoc(root, doc, opt = {}) {
   };
   const unsaved = el('div', { className: 'unsaved', hidden: true }, el('span', { textContent: '아직 저장하지 않았습니다' }), el('button', { className: 'pill blue', textContent: '다른 이름으로 저장', onclick: saveAs }));
 
-  /** 두 번 누르면 그 글만 바로 고친다 */
+  /** 두 번 누르면 그 글만 바로 고친다. 담당과 기한은 한 번만 눌러도 된다 */
   let tap = { t: 0 };
-  const twice = (e, l, key, empty) => { e.onclick = ev => { const hit = tap.l === l && tap.key === key && ev.timeStamp - tap.t < 450; tap = { l, key, t: ev.timeStamp }; if (!hit) return; one = { l, key }; const n = text(l, key, empty); e.replaceWith(n); n.focus(); const s = getSelection(); s.selectAllChildren(n); s.collapseToEnd(); }; return e; };
+  const twice = (e, l, key, empty) => { e.onclick = ev => { const hit = key !== 'x' || tap.l === l && tap.key === key && ev.timeStamp - tap.t < 450; tap = { l, key, t: ev.timeStamp }; if (!hit) return; one = { l, key }; const n = text(l, key, empty); e.replaceWith(n); n.focus(); const s = getSelection(); s.selectAllChildren(n); s.collapseToEnd(); }; if (key !== 'x') { e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', `${l[key] || empty}, 눌러서 입력`); e.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); e.click(); } }; } return e; };
   /** 고칠 수 있는 글 */
   const text = (l, key = 'x', empty = '') => {
     const only = !edit && one?.l === l && one.key === key;
@@ -151,7 +151,7 @@ export function mountDoc(root, doc, opt = {}) {
     const old = { ...l }, back = () => { if (l[key] === old[key]) return; Object.assign(l, old); changed(); };
     e.onkeydown = ev => { if (ev.isComposing) return; if (ev.key === 'Enter') { ev.preventDefault(); e.blur(); } if (ev.key === 'Escape' && only) { back(); e.textContent = l[key] || ''; e.blur(); } };
     // 이 글만 되돌려 그린다. 전체를 다시 그리면 이어서 누른 단추가 먹지 않는다
-    if (only) e.onblur = () => { one = null; if (key === 'x' && !l.x.trim()) back(); if (!l.bad?.length && !l.other?.length) e.closest('.li')?.querySelectorAll('.chk').forEach(x => x.remove()); e.replaceWith(text(l, key, empty)); };
+    if (only) e.onblur = () => { one = null; if (key === 'x' && !l.x.trim()) back(); if (!l.bad?.length && !l.other?.length) e.closest('.li')?.querySelectorAll('.chk').forEach(x => x.remove()); if (key !== 'x') { l[key] = (l[key] || '').trim(); e.parentElement.className = 'st ' + (l[key] ? 'bl' : 'of'); } e.replaceWith(text(l, key, empty)); };
     return e;
   };
   const icon = d => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s; };

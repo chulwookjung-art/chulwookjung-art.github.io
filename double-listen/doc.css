@@ -11,7 +11,7 @@
 .doc .inc{display:inline-flex;gap:8px;align-items:center;font-size:14px;color:var(--sub);min-height:42px}.doc .inc input{width:20px;height:20px;accent-color:var(--pri)}
 .doc .naming{display:flex;flex-wrap:wrap;gap:8px;padding-top:10px}.doc .naming input{flex:1 1 240px;min-width:0;height:42px;border:1px solid #C9D8FF;border-radius:12px;padding:0 12px;background:#fff}
 .doc .unsaved{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:12px;align-items:center;background:var(--ink);color:#fff;border-radius:99px;padding:7px 7px 7px 18px;font-size:14px;white-space:nowrap;box-shadow:0 8px 24px rgba(15,23,42,.25)}.doc .unsaved[hidden]{display:none}.docpage{padding-bottom:96px}
-.doc .tx{touch-action:manipulation}
+.doc .tx{touch-action:manipulation}.doc .meta .st{padding:0;cursor:pointer}.doc .meta .st>.tx,.doc .meta button.st,.doc .meta .st:not(:has(.tx)){display:inline-block;padding:6px 13px}.doc .meta .st.wa:not(button){cursor:default}
 .doc .hint{font-size:14px;color:var(--lab);min-height:22px;padding-top:6px}
 .doc .card{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:20px;margin-top:14px}
 .doc .ch{display:flex;gap:8px;align-items:center;margin-bottom:8px}.doc .ch h2{font-size:17px;font-weight:700;line-height:1.4}

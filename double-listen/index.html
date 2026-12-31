@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com; media-src blob:; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'">
+<title>두번듣기</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="theme-color" content="#F4F6FA"><link rel="stylesheet" href="doc.css"><link rel="stylesheet" href="style.css"></head>
+<body>
+<section id="home">
+  <header class="top"><h1>두번듣기</h1><button class="ghost" id="open-settings">설정</button></header>
+  <p id="setup" class="notice" hidden>처음 한 번, 제미나이 API 키를 넣어야 합니다. <button class="link" id="setup-go">키 넣기</button></p>
+  <label class="pick" id="pick"><input type="file" id="file" accept="audio/*,.m4a,.mp3,.wav,.3gp,.aac,.ogg"><b>녹음 고르기</b><span>삼성 녹음 앱에서 '공유 → 두번듣기'도 됩니다</span></label>
+  <p class="fine">녹음은 구글 제미나이로 전송됩니다. 상대방의 목소리와 회사 정보가 들어 있다면 올려도 되는지 먼저 확인하세요.</p>
+  <input type="search" id="find" placeholder="지난 녹취에서 찾기" aria-label="지난 녹취에서 찾기" hidden>
+  <ul id="list"></ul>
+</section>
+<section id="view" hidden>
+  <header class="top"><button class="ghost" id="back">목록</button><div class="title"><h2 id="name"></h2><p id="meta"></p></div><button class="ghost" id="more">더보기</button></header>
+  <div id="progress" hidden><div class="bar"><i id="bar"></i></div><p id="step" role="status"></p></div>
+  <div id="warn"></div>
+  <nav id="tabs" aria-label="녹취와 정리"></nav>
+  <main id="text"></main>
+  <footer id="dock"><button id="play" aria-label="재생">재생</button><span id="now">00:00</span><input type="range" id="seek" min="0" max="1" step="0.1" value="0" aria-label="재생 위치"><button id="next" class="mark">확인할 곳</button></footer>
+</section>
+<dialog id="sheet"></dialog>
+<dialog id="settings"></dialog>
+<div id="toast" role="status"></div>
+<audio id="audio"></audio>
+<script type="module" src="app.js"></script>
+</body></html>

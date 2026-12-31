@@ -1,0 +1,68 @@
+// 정리·확인에 쓰는 순수 로직. test/notes.test.mjs에서 시험한다.
+import { norm, clock } from './core.js';
+
+/** "#양식 이름" 줄로 나뉜 글에서 양식들을 읽는다 */
+export const hasForms = text => /^\uFEFF?#양식\s+\S/m.test(text);
+export const parseForms = text => text.replace(/^\uFEFF/, '').split(/^#양식\s+/m).slice(1).map(b => { const i = b.indexOf('\n'); return i < 0 ? { name: b.trim(), body: '' } : { name: b.slice(0, i).trim(), body: b.slice(i + 1).trim() }; }).filter(f => f.name && f.body);
+
+/** 삼성 녹음 앱 파일 이름(…_261230_165416)에서 녹음한 때를 읽는다. 없으면 null */
+export function dateFromName(name) {
+  const m = name.match(/(?:^|\D)(\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(?:\D|$)/); if (!m) return null;
+  const [y, mo, d, h, mi] = m.slice(1).map(Number), t = new Date(2000 + y, mo - 1, d, h, mi);
+  if (t.getMonth() !== mo - 1 || t.getDate() !== d || h > 23 || mi > 59) return null;
+  return `20${m[1]}년 ${mo}월 ${d}일 ${'일월화수목금토'[t.getDay()]}요일 ${m[4]}:${m[5]}`;
+}
+
+const NEG = /(^|\s)(안|못)(\s|$)|없|않|아니|말고|불가|미정/;
+const WHEN = /[월일년]($|\s|에|까|부|은|이|을)|요일|오늘|내일|모레|어제|다음\s*주|이번\s*주|상반기|하반기|분기/;
+const TITLE = /회장|사장|부회장|전무|상무|이사|본부장|부장|차장|과장|팀장|그룹장|실장|소장|대표|프로님|교수|박사/;
+const NUM = /\d|(^|\s)(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|백|천|만|억|조)(\s|개|명|번|달|시|주|기|호)|[십백천만억]\s?(원|불|달러|개|명|톤)/;
+/** 틀리면 위험한 곳(숫자·이름·날짜·부정어·영어)인가 */
+export function isMust(t, terms = []) {
+  const both = [t.x || '', t.alt || ''];
+  if (both.some(s => NUM.test(s) || TITLE.test(s) || /[A-Za-z]{2}/.test(s.replace(/\b(uh|um|yeah|yes|yep|oh|okay|ok|mhm|so|and|the|a|to|of|it|is|was|that|we|you)\b/gi, '')))) return true;
+  if (NEG.test(both[0]) !== NEG.test(both[1]) || WHEN.test(both[0]) !== WHEN.test(both[1])) return true;
+  return terms.some(k => [k.term, ...(k.sound || '').split(';')].some(w => norm(w).length > 1 && both.some(s => norm(s).includes(norm(w)))));
+}
+
+/** 영어로 말한 줄인가 (번역할 대상) */
+export const isEnglish = s => { const e = (s.match(/[A-Za-z]/g) || []).length, k = (s.match(/[가-힣]/g) || []).length; return e > 12 && e > k * 3; };
+
+/** 줄마다 번호를 붙인 글. AI가 근거 줄을 번호로 답하게 한다 */
+export const numbered = rows => rows.map((r, i) => `L${i + 1} [${clock(r.t)}] ${r.who}: ${r.x}`).join('\n');
+
+const WORDS = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10, 하나: 1, 둘: 2, 셋: 3, 넷: 4, 하루: 1, 이틀: 2, 사흘: 3, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const MONTHS = /\b(january|february|march|april|may|june|july|august|september|october|november|december)\b/g, ORDER = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+export function numbersIn(s) {
+  const out = new Set((s.match(/\d[\d,]*(?:\.\d+)?/g) || []).map(n => String(parseFloat(n.replace(/,/g, '')))));
+  for (const m of s.toLowerCase().matchAll(/(?<![가-힣a-z])(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|하나|둘|셋|넷|하루|이틀|사흘|one|two|three|four|five|six|seven|eight|nine|ten)(?![a-z])/g)) out.add(String(WORDS[m[1]]));
+  for (const m of s.toLowerCase().matchAll(MONTHS)) out.add(String(ORDER.indexOf(m[1].slice(0, 3)) + 1));
+  return out;
+}
+/**
+ * 정리한 줄의 숫자가 녹취에 있는지 본다. 근거로 댄 줄에 있으면 통과,
+ * 녹취의 다른 곳에만 있으면 'other', 아무 데도 없으면 'none'
+ */
+export function checkNumbers(lines, rows, given = '') {
+  const all = numbersIn(rows.map(r => r.x).join('\n')), ok = numbersIn(given);
+  return lines.map(l => {
+    const body = l.x.replace(/^\s*(\d+[.)]|[①-⑳])\s+/, '').replace(/(\d{1,2})\.\s?(\d{1,2})(?=일|\(|까지|\s?~)/g, '$1월 $2'), cited = numbersIn(l.refs.map(i => rows[i]?.x || '').join('\n')), bad = [], other = [];
+    for (const raw of body.match(/\d[\d,]*(?:\.\d+)?/g) || []) {
+      const n = String(parseFloat(raw.replace(/,/g, '')));
+      if (cited.has(n) || ok.has(n)) continue; (all.has(n) ? other : bad).push(raw);
+    }
+    return { ...l, bad, other };
+  });
+}
+/** 백업 파일. 키는 절대 넣지 않는다 */
+export const makeBackup = (recs, s) => JSON.stringify({ app: 'double-listen', v: 1, recs: recs.map(({ voices, ...r }) => r), terms: s.terms, rules: s.rules, forms: s.forms });
+export function readBackup(text) {
+  let d; try { d = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return null; }
+  if (d?.app !== 'double-listen' || !Array.isArray(d.recs)) return null;
+  return { ...d, recs: d.recs.filter(r => Number.isFinite(r?.id) && typeof r.name === 'string' && Array.isArray(r.parts)) };
+}
+
+export const BASE = '회의록';
+/** 받아쓴 그대로의 원본 글. 나중에 고쳐도 바뀌지 않는다 */
+export const rawText = (r, when) => [`[녹취 원본] ${r.name}`, `녹음한 때: ${when || '모름'}`, `길이: ${clock(r.duration)}`, '※ AI가 처음 받아쓴 그대로이며, 확인하거나 고친 내용은 들어 있지 않습니다.', '',
+  ...r.parts.flatMap((p, i) => p.raw ? [...(r.parts.length > 1 && i && p.group !== 'all' ? [`--- ${clock(p.a)}부터는 화자 번호가 앞부분과 다를 수 있습니다 ---`] : []), ...p.raw.map(l => `[${clock(Math.min(p.a + l.t, p.b))}] 화자${l.s}: ${l.x}`)] : [`[${clock(p.a)}~${clock(p.b)}] (변환하지 못한 구간)`])].join('\n') + '\n';

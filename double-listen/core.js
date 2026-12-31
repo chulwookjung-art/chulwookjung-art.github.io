@@ -1,0 +1,281 @@
+// 화면과 무관한 순수 로직: 결과 해석, 두 결과 비교, 용어집 교정. test/core.test.mjs에서 시험한다.
+
+const FILLER = new Set('어 음 네 예 아 응 그 뭐 이제 인제 이게 좀 조금 막 에 에이 참 저 자 고 하 허 어허 어어 흠 um uh mhm yeah yep oh okay ok hmm uh-huh 웃음'.split(' '));
+export const norm = s => s.toLowerCase().replace(/[^0-9a-z가-힣%$&]/g, '');
+
+const COUNT = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10 };
+// 뜻이 같은 표기를 하나로: 한 시간=1시간, 조사·말투 차이. 비교에만 쓰고 글은 바꾸지 않는다.
+const canon = s => s.replace(/\(웃음\)|\[웃음\]/g, ' ').replace(/(^|\s)(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?=(시간|명|번|개|달|주|가지|곳|분)([^가-힣]|$|정도|쯤|이|은|을|만|에|의))/g, (_, a, n) => a + COUNT[n])
+  .split(/\s+/).map(norm).filter(w => w && !FILLER.has(w))
+  .map(w => w.length > 1 && /[가-힣]$/.test(w) ? w.replace(/(으로|에서|은|는|이|가|을|를|의|에|도|로|와|과|요)$/, '') || w : w)
+  .map(w => ({ 건: '거', 것: '거', 고런: '그런', 고것: '그것', 그럼: '그러면' })[w] || w).join('');
+/** 표시할 필요가 없는 차이인가. 숫자·영어·부정어가 걸리면 언제나 표시한다. */
+function trivial(x, alt, near) {
+  if (canon(x) === canon(alt)) return true;
+  const one = !norm(x) ? alt : !norm(alt) ? x : null; if (one === null) return false;
+  const c = norm(one);
+  if (/[0-9a-z%$]/.test(c) || /^(안|못|비)$/.test(c)) return false;
+  return c.length <= 1 || (c.length >= 2 && near.includes(c)); // 한쪽에만 있는 외마디, 또는 말더듬(바로 옆에 같은 말)
+}
+
+/** "[mm:ss] 화자1: 내용" 줄들을 [{t, s, x}]로. 형식을 벗어난 줄은 앞 줄에 붙인다. */
+export function parseTranscript(text) {
+  const out = [];
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\*\*/g, '').trim();
+    if (!line || /^```/.test(line)) continue;
+    const m = line.match(/^\[(?:(\d+):)?(\d+):(\d+)(?:\.\d+)?\]\s*(?:화자\s*(\d+)\s*[:：])?\s*(.*)$/);
+    if (m) out.push({ t: (+m[1] || 0) * 3600 + +m[2] * 60 + +m[3], s: m[4] || out.at(-1)?.s || '1', x: m[5].trim() });
+    else if (out.length) out.at(-1).x += ' ' + line;
+    else out.push({ t: 0, s: '1', x: line });
+  }
+  return out.filter(l => l.x);
+}
+
+/** 화자마다 가장 길게 혼자 말한 3~10초를 고른다. 같은 회의의 다른 부분에서 같은 사람을 찾는 견본으로 쓴다. */
+export function pickVoices(lines, known = []) {
+  const best = {};
+  lines.forEach((l, i) => {
+    const next = lines[i + 1]; if (!next || known.includes(l.s) || l.x.length < 12) return;
+    const d = Math.min(next.t - l.t, 30); if (d >= 3 && d > (best[l.s]?.d || 0)) best[l.s] = { d, t: l.t };
+  });
+  return Object.entries(best).map(([s, { d, t }]) => ({ s, a: t + .3, b: t + Math.min(d, 10) - .3 }));
+}
+
+/** 같은 화자가 이어 말한 줄을 읽기 좋은 문단으로 묶는다. */
+export function mergeLines(lines, max = 220) {
+  const out = [];
+  for (const l of lines) {
+    const p = out.at(-1);
+    if (p && p.s === l.s && p.x.length + l.x.length < max && l.t - p.end < 20) { p.x += ' ' + l.x; p.end = l.t; }
+    else out.push({ ...l, end: l.t });
+  }
+  return out.map(({ t, s, x }) => ({ t, s, x }));
+}
+
+/** Myers 비교. 같은 글자 구간을 [a, b, 길이]로 돌려준다. */
+export function matchRuns(a, b) {
+  const n = a.length, m = b.length, max = n + m, v = new Int32Array(2 * max + 2), trace = [];
+  let d = 0;
+  outer: for (; d <= max; d++) {
+    trace.push(v.slice(max - d, max + d + 1));
+    for (let k = -d; k <= d; k += 2) {
+      let x = k === -d || (k !== d && v[max + k - 1] < v[max + k + 1]) ? v[max + k + 1] : v[max + k - 1] + 1;
+      let y = x - k;
+      while (x < n && y < m && a[x] === b[y]) { x++; y++; }
+      v[max + k] = x;
+      if (x >= n && y >= m) break outer;
+    }
+  }
+  const pairs = [];
+  let x = n, y = m;
+  for (; d >= 0 && (x > 0 || y > 0); d--) {
+    const row = trace[d], at = k => row[k + d] ?? -1, k = x - y;
+    const pk = d === 0 ? 0 : (k === -d || (k !== d && at(k - 1) < at(k + 1)) ? k + 1 : k - 1);
+    const px = d === 0 ? 0 : at(pk), py = d === 0 ? 0 : px - pk;
+    while (x > px && y > py && a[x - 1] === b[y - 1]) { x--; y--; pairs.push([x, y]); }
+    x = px; y = py;
+  }
+  const runs = [];
+  for (const [i, j] of pairs.reverse()) {
+    const r = runs.at(-1);
+    if (r && r[0] + r[2] === i && r[1] + r[2] === j) r[2]++; else runs.push([i, j, 1]);
+  }
+  return runs;
+}
+
+const wordsOf = lines => {
+  const words = []; let chars = '';
+  lines.forEach((l, li) => l.x.split(/\s+/).filter(Boolean).forEach(w => {
+    const c = norm(w); words.push({ w, li, a: chars.length, b: chars.length + c.length }); chars += c;
+  }));
+  return { words, chars };
+};
+
+/**
+ * 첫 번째 결과를 바탕으로, 두 번째 결과와 다른 곳을 표시한다.
+ * 줄마다 toks: 문자열(같은 곳) 또는 {k:'diff', x:첫 결과, alt:둘째 결과}
+ */
+export function compare(linesA, linesB) {
+  const A = wordsOf(linesA), B = wordsOf(linesB);
+  // 1~2글자만 우연히 맞은 구간은 '같은 곳'으로 보지 않는다
+  const runs = matchRuns(A.chars, B.chars).filter(r => r[2] >= 3 || A.chars.length < 12);
+  runs.push([A.chars.length, B.chars.length, 0]);
+  const hunks = [];
+  let pa = 0, pb = 0;
+  const wordRange = (W, s, e) => { // 글자 범위에 걸친 낱말 범위. 빈 범위면 그 자리의 낱말 경계
+    let i = W.words.findIndex(w => w.b > s); if (i < 0) i = W.words.length;
+    let j = i; while (j < W.words.length && W.words[j].a < e) j++;
+    return [i, j];
+  };
+  const mapEdge = (pos, from, to, end) => { // A 위치 ↔ B 위치
+    for (const r of runs) if (pos >= r[from] && pos <= r[from] + r[2]) return r[to] + pos - r[from];
+    return end;
+  };
+  for (const [ra, rb, len] of runs) {
+    if (ra > pa || rb > pb) {
+      let [a0, a1] = [pa, ra], [b0, b1] = [pb, rb];
+      for (let i = 0; i < 6; i++) { // 양쪽 모두 낱말 경계에 맞을 때까지 넓힌다
+        const [i0, i1] = wordRange(A, a0, a1), [j0, j1] = wordRange(B, b0, b1);
+        const na0 = i1 > i0 ? Math.min(a0, A.words[i0].a) : (A.words[i0] && A.words[i0].a < a0 ? A.words[i0].a : a0);
+        const na1 = i1 > i0 ? Math.max(a1, A.words[i1 - 1].b) : (na0 < a0 ? A.words[i0].b : a1);
+        const nb0 = j1 > j0 ? Math.min(b0, B.words[j0].a) : (B.words[j0] && B.words[j0].a < b0 ? B.words[j0].a : b0);
+        const nb1 = j1 > j0 ? Math.max(b1, B.words[j1 - 1].b) : (nb0 < b0 ? B.words[j0].b : b1);
+        const ma0 = Math.min(na0, nb0 < b0 ? mapEdge(nb0, 1, 0, na0) : na0), ma1 = Math.max(na1, nb1 > b1 ? mapEdge(nb1, 1, 0, na1) : na1);
+        const mb0 = Math.min(nb0, na0 < a0 ? mapEdge(na0, 0, 1, nb0) : nb0), mb1 = Math.max(nb1, na1 > a1 ? mapEdge(na1, 0, 1, nb1) : nb1);
+        const same = ma0 === a0 && ma1 === a1 && mb0 === b0 && mb1 === b1;
+        [a0, a1, b0, b1] = [ma0, ma1, mb0, mb1];
+        if (same) break;
+      }
+      const h = hunks.at(-1);
+      if (h && a0 <= h[1] && b0 <= h[3]) { h[1] = Math.max(h[1], a1); h[3] = Math.max(h[3], b1); }
+      else hunks.push([a0, a1, b0, b1]);
+    }
+    pa = ra + len; pb = rb + len;
+  }
+  const out = linesA.map(l => ({ t: l.t, s: l.s, toks: [] }));
+  const push = (li, tok) => {
+    const T = out[li].toks;
+    if (typeof tok === 'string' && typeof T.at(-1) === 'string') T[T.length - 1] += ' ' + tok; else T.push(tok);
+  };
+  let w = 0;
+  for (const [a0, a1, b0, b1] of hunks) {
+    const [i0, i1] = a1 > a0 ? wordRange(A, a0, a1) : [wordRange(A, a0, a0)[0], wordRange(A, a0, a0)[0]];
+    const alt = b1 > b0 ? B.words.slice(...wordRange(B, b0, b1)).map(x => x.w).join(' ') : '';
+    const mine = A.words.slice(i0, i1);
+    const x = mine.map(q => q.w).join(' ');
+    const near = norm(A.words.slice(Math.max(0, i0 - 3), i0).concat(A.words.slice(i1, i1 + 3)).map(q => q.w).join(''));
+    if (norm(x) === norm(alt) || trivial(x, alt, near)) continue;
+    while (w < i0) { push(A.words[w].li, A.words[w].w); w++; }
+    if (i0 < w) continue;
+    if (!mine.length) { push(A.words[Math.max(0, i0 - 1)]?.li ?? 0, { k: 'diff', x: '', alt }); continue; }
+    // 여러 줄에 걸치면 줄마다 나누고, 다른 후보는 첫 줄에 보인다
+    let first = true;
+    for (let i = i0; i < i1;) {
+      const li = A.words[i].li; let j = i; while (j < i1 && A.words[j].li === li) j++;
+      push(li, { k: 'diff', x: A.words.slice(i, j).map(q => q.w).join(' '), alt: first ? alt : '' });
+      first = false; i = j;
+    }
+    w = i1;
+  }
+  while (w < A.words.length) { push(A.words[w].li, A.words[w].w); w++; }
+  return out.map(l => ({ ...l, toks: withSpaces(l.toks) }));
+}
+
+// 띄어쓰기를 문자열 조각 안에 담아, 조각을 그냥 이어 붙이면 원래 문장이 되게 한다
+function withSpaces(toks) {
+  const out = [];
+  toks.forEach((t, i) => {
+    if (i) {
+      if (typeof t === 'string') t = ' ' + t;
+      else if (typeof out.at(-1) === 'string') out[out.length - 1] += ' ';
+      else out.push(' ');
+    }
+    out.push(t);
+  });
+  return out;
+}
+
+/**
+ * 용어집을 너그럽게 읽는다. 한 글에 섞여 있어도 된다.
+ *  - 표 파일: '표기' 머리글(용어) / '잘못 들린 말' 머리글(자동 교정)
+ *  - 손으로 쓴 줄: "한빈 → 한빛", "한빈 = 한빛 (건설, 계약)", "김민수", "김민수, 이영희"
+ */
+export function parseGlossary(text) {
+  const terms = [], rules = []; let head = null;
+  const list = s => (s || '').split(',').map(c => c.trim()).filter(Boolean);
+  for (const line of text.replace(/\uFEFF/g, '').split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const c = line.split('\t').map(v => v.trim().replace(/^"(.*)"$/, '$1').replace(/""/g, '"'));
+    if (c.length > 1 && (c[0] === '잘못 들린 말' || c.includes('표기'))) { head = c; continue; }
+    if (head && c.length > 1) {
+      if (head[0] === '잘못 들린 말') { if (c[0] && c[1]) rules.push({ wrong: c[0], right: c[1], ctx: list(c[2]) }); }
+      else { const v = c[head.indexOf('표기')]; if (v) terms.push({ term: v, sound: c[head.indexOf('들리는 말')] || '' }); }
+      continue;
+    }
+    const m = line.match(/^\s*(.+?)\s*(?:→|->|=>|=)\s*(.+?)\s*(?:\(([^)]*)\))?\s*$/);
+    if (m) rules.push({ wrong: m[1], right: m[2], ctx: list(m[3]) });
+    else if (c.length > 1) terms.push({ term: c[0], sound: c[1] });
+    else list(line).forEach(term => terms.push({ term, sound: '' }));
+  }
+  return { terms: terms.filter(x => x.term), rules };
+}
+export const formatGlossary = ({ terms, rules }) => ['표기\t들리는 말', ...terms.map(x => `${x.term}\t${x.sound}`), '', '잘못 들린 말\t바른 표기\t문맥어', ...rules.map(x => `${x.wrong}\t${x.right}\t${x.ctx.join(',')}`)].join('\n') + '\n';
+
+const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** 오인식 사전으로 고칠 자리들: [{i, len, right}] */
+export function findRules(text, rules) {
+  if (!rules.length) return [];
+  const byWord = new Map(rules.map(r => [r.wrong, r]));
+  const re = new RegExp('(?<![가-힣A-Za-z])(' + [...byWord.keys()].sort((a, b) => b.length - a.length).map(esc).join('|') + ')(?![A-Za-z])', 'g');
+  const hits = [];
+  for (const m of text.matchAll(re)) {
+    const r = byWord.get(m[1]), end = m.index + m[1].length;
+    const near = text.slice(Math.max(0, m.index - 60), m.index) + ' ' + text.slice(end, end + 60);
+    if (!r.ctx.length || r.ctx.some(c => near.includes(c))) hits.push({ i: m.index, len: m[1].length, right: r.right });
+  }
+  return hits;
+}
+const applyHits = (s, hits) => hits.reduceRight((t, h) => t.slice(0, h.i) + h.right + t.slice(h.i + h.len), s);
+
+/** 고칠 자리를 줄에 반영한다. 원문은 from에 남긴다. 결과가 갈린 곳은 양쪽 후보에 모두 적용한다. */
+export function applyRules(lines, rules) {
+  const flat = l => l.toks.map(t => typeof t === 'string' ? t : t.x).join('');
+  const all = lines.map(flat);
+  return lines.map((l, li) => {
+    const before = (all[li - 1] || '').slice(-60) + ' ', after = ' ' + (all[li + 1] || '').slice(0, 60);
+    const full = before + all[li] + after, hits = findRules(full, rules);
+    let pos = before.length; const toks = [];
+    for (const t of l.toks) {
+      const s = typeof t === 'string' ? t : t.x;
+      const mine = hits.filter(h => h.i >= pos && h.i + h.len <= pos + s.length).map(h => ({ ...h, i: h.i - pos }));
+      pos += s.length;
+      if (typeof t !== 'string') {
+        if (t.k !== 'diff') { toks.push(t); continue; }
+        const x = applyHits(s, mine), alt = applyHits(t.alt, findRules(t.alt + ' ' + all[li], rules).filter(h => h.i + h.len <= t.alt.length));
+        toks.push(norm(x) === norm(alt) && x !== s ? { k: 'fix', x, from: s } : { ...t, x, alt });
+        continue;
+      }
+      let at = 0;
+      for (const h of mine) {
+        if (h.i > at) toks.push(s.slice(at, h.i));
+        toks.push({ k: 'fix', x: h.right, from: s.substr(h.i, h.len) }); at = h.i + h.len;
+      }
+      if (at < s.length) toks.push(s.slice(at));
+    }
+    return { ...l, toks };
+  });
+}
+
+const digits = s => (s.match(/\d+/g) || []).join(',');
+/**
+ * AI가 제안한 이름 교정을 검사해 반영한다. 용어집에 있는 표기로만, 숫자는 그대로일 때만,
+ * 제안한 문장 조각이 실제로 있을 때만 고친다.
+ */
+export function applyPatches(lines, patches, terms) {
+  const known = new Map(terms.map(t => [t.term, (t.sound || '').split(';').map(norm)])); let n = 0;
+  const out = lines.map(l => ({ ...l, toks: [...l.toks] }));
+  for (const p of patches) {
+    const { quote = '', wrong = '', right = '' } = p || {};
+    if (!known.has(right) || norm(wrong).length < 2 || norm(wrong) === norm(right) || known.get(right).includes(norm(wrong)) || digits(wrong) !== digits(right)) continue;
+    const q = quote.includes(wrong) ? quote : null; if (!q) continue;
+    search: for (const l of out) for (let i = 0; i < l.toks.length; i++) {
+      const s = l.toks[i]; if (typeof s !== 'string') continue;
+      const at = s.indexOf(q); if (at < 0) continue;
+      const a = at + q.indexOf(wrong), rest = [s.slice(0, a), { k: 'fix', ai: true, x: right, from: wrong }, s.slice(a + wrong.length)].filter(Boolean);
+      l.toks.splice(i, 1, ...rest); n++; break search;
+    }
+  }
+  return { lines: out, n };
+}
+
+/** 빠진 구간이 있을 수 있는지 살핀다. */
+export function gaps(linesA, linesB, dur) {
+  const warn = [], len = L => L.reduce((n, l) => n + norm(l.x).length, 0), last = linesA.at(-1)?.t ?? 0;
+  if (dur - last > 90) warn.push(`마지막 ${Math.round((dur - last) / 60 * 10) / 10}분에 받아쓴 말이 없습니다. 조용한 구간인지 확인하세요.`);
+  if (linesB) { const a = len(linesA), b = len(linesB); if (Math.min(a, b) < Math.max(a, b) * .8) warn.push('두 번 들은 결과의 길이가 많이 다릅니다. 한쪽에서 빠진 구간이 있을 수 있습니다.'); }
+  return warn;
+}
+
+export const lineText = l => l.toks.map(t => typeof t === 'string' ? t : t.k === 'diff' && !t.ok ? (t.x ? `${t.x}(?)` : '') : t.x).join('').replace(/\s+/g, ' ').trim();
+export const clock = s => { s = Math.floor(s); const h = Math.floor(s / 3600), p = n => String(n).padStart(2, '0'); return (h ? h + ':' : '') + p(Math.floor(s / 60) % 60) + ':' + p(s % 60); };

@@ -1,8 +1,9 @@
-import { plain, parseTranscript, mergeLines, compare, parseGlossary, formatGlossary, applyRules, applyPatches, gaps, pickVoices, lineText, bothText, clock, norm } from './core.js';
+import { plain, parseTranscript, mergeLines, compare, parseGlossary, formatGlossary, applyRules, applyPatches, gaps, pickVoices, lineText, bothText, splits, groupOf, setSide, choose, unchoose, whenSaid, clock, norm } from './core.js';
 import { openAudio, planParts, encodePart, cutMp3 } from './audio.js';
 import { hasForms, parseForms, dateFromName, isMust, isEnglish, numbered, checkNumbers, makeBackup, readBackup, BASE, rawText, claudeText, notGlossary } from './notes.js';
-import { listen, suggestNames, checkKey, costWon, fillForm, minutes, askAbout, translate, MODELS } from './gemini.js';
+import { listen, suggestNames, checkKey, costWon, fillForm, minutes, askAbout, translate, decide, MODELS } from './gemini.js';
 import { el, mountDoc, minutesLines, toText, toHtml, saveBlob, edited } from './doc.js';
+import { about, perHour, won } from './about.js';
 import * as db from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -10,9 +11,12 @@ const toast = m => { $('toast').textContent = m; $('toast').classList.add('on');
 const day = id => new Date(id).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 let rec = null, live = null, busy = null, playing = -1, urls = [], tab = -1;
 
+const how = () => about($('about'), db.settings.get()); $('how').onclick = how;
+
 /* ---------- 목록 ---------- */
 const pend = r => r.parts.flatMap(p => (p.lines || []).flatMap(l => l.toks.filter(t => t.k === 'diff' && !t.ok)));
 const open = r => pend(r).length;
+const autos = r => r.parts.flatMap(p => (p.lines || []).flatMap(l => l.toks.filter(t => t.auto)));
 const must = r => pend(r).filter(t => t.must).length;
 let all = [];
 async function home() {
@@ -41,16 +45,22 @@ function options(name) {
   return new Promise(done => {
     const form = el('select', { ariaLabel: '정리 양식' }, el('option', { value: '', textContent: '없음' }), ...s.forms.map(f => el('option', { value: f.name, textContent: f.name, selected: f.name === s.last.form })));
     const people = el('input', { type: 'text', placeholder: '예: 김 부장, 이 프로', ariaLabel: '참석자' }), topic = el('input', { type: 'text', placeholder: '예: 모듈 공급 협의', ariaLabel: '주제' });
-    const tr = el('input', { type: 'checkbox', checked: !!s.last.tr });
+    const tr = el('input', { type: 'checkbox', checked: !!s.last.tr }), easy = el('input', { type: 'checkbox' }); // 중요한 회의에 잘못 켜지지 않게 easy는 기억하지 않는다
     const end = v => { D.onclose = null; D.close(); done(v); };
-    const go = only => { const v = { form: form.value, tr: tr.checked }; db.settings.set({ last: v }); end({ ...v, only, people: people.value.split(/[,/]/).map(x => x.trim()).filter(Boolean), topic: topic.value.trim() }); };
+    const go = only => { const v = { form: form.value, tr: tr.checked }; db.settings.set({ last: v }); end({ ...v, only, easy: easy.checked, people: people.value.split(/[,/]/).map(x => x.trim()).filter(Boolean), topic: topic.value.trim() }); };
+    const full = choice('회의록까지 만들기', '', () => go(false), 'main'), text = choice('녹취록만 만들기', '', () => go(true));
+    const price = () => { // 고른 대로 1시간 비용을 바로 보여 준다
+      const p = { pro: s.model.includes('pro'), twice: s.twice, easy: easy.checked, form: form.value, tr: tr.checked };
+      full.lastChild.textContent = `이동 중이거나 폰에서 바로 보고 보내야 할 때 · 1시간에 ${won(perHour(p))}`;
+      text.lastChild.textContent = `클로드로 회의록을 만들 때. 회의록·양식·번역은 건너뜁니다 · 1시간에 ${won(perHour({ ...p, only: true }))}`;
+    }; price(); form.onchange = tr.onchange = easy.onchange = price;
     openSheet(el('h2', { textContent: '변환 전에' }), el('p', { className: 'hint', textContent: name }),
       el('h3', { textContent: '더 만들 양식 (선택)' }), form, s.forms.length ? el('p', { className: 'hint', textContent: '정해진 보고 양식으로 내야 할 때만 고르세요. 기본 회의록은 따로 만듭니다.' }) : el('p', { className: 'hint', textContent: '설정에서 양식 파일을 불러오면 고를 수 있습니다.' }),
       el('h3', { textContent: '참석자와 주제 (선택)' }), el('div', { className: 'row' }, people), el('div', { className: 'row' }, topic), el('p', { className: 'hint', textContent: '적어 두면 화자 이름을 바로 고를 수 있고, 정리에도 들어갑니다.' }),
       el('label', { className: 'chk' }, tr, '영어로 말한 부분에 우리말 번역 붙이기'), el('p', { className: 'hint', textContent: '해외 업체와 영어로 회의했을 때 켜세요.' }),
+      s.twice ? el('label', { className: 'chk' }, easy, '두 번 듣고 서로 다르게 들린 부분은 AI가 맞는 쪽을 고르기') : null, s.twice ? el('p', { className: 'hint', textContent: '켜면 직접 듣고 고르는 일을 건너뜁니다. 가벼운 회의에 알맞습니다. 금액·날짜·계약이 걸린 회의는 끄고 직접 들어 보세요. 녹취록만 만들면 클로드가 대신 고릅니다.' }) : null,
       el('h3', { textContent: '어디까지 만들까요?' }),
-      choice('회의록까지 만들기', '이동 중이거나 폰에서 바로 보고 보내야 할 때', () => go(false), 'main'),
-      choice('녹취록만 만들기', '클로드로 회의록을 만들 때. 회의록·양식·번역을 건너뛰어 비용을 줄입니다', () => go(true)),
+      full, text, el('button', { className: 'link', textContent: '처리 과정·비용·정보 보호 보기', onclick: how }),
       el('div', { className: 'row' }, el('button', { className: 'ghost', textContent: '취소', onclick: () => end(null) })));
     D.onclose = () => done(null);
   });
@@ -137,6 +147,7 @@ async function listenAll(r) {
   if (r.parts.every(p => p.state === 'done')) { delete r.voices; await db.save(r); // 목소리 견본은 이 회의가 끝나면 지운다
     const say = m => here() && step(1, m);
     const only = r.want?.only;
+    if (!only && r.want?.easy && open(r)) { say('다르게 들린 부분을 고르는 중'); await pickAll(r).catch(e => toast('다르게 들린 부분을 고르지 못해 노란 표시로 남겼습니다. ' + e.message)); }
     if (!only && r.want?.tr && untold(r).length) { say('우리말로 옮기는 중'); await addKorean(r).catch(e => toast('번역하지 못했습니다. ' + e.message)); }
     if (!only && !r.docs?.some(d => d.name === BASE)) { say('회의록을 만드는 중'); await makeDoc(r, { name: BASE }).catch(e => toast('회의록을 만들지 못했습니다. 더보기에서 다시 할 수 있습니다. ' + e.message)); }
     const f = cfg.forms.find(x => x.name === r.want?.form);
@@ -159,14 +170,15 @@ async function makeDoc(r, f) {
   const rows = rowsOf(r), base = f.name === BASE, a = base ? await minutes(db.settings.get(), metaOf(r), numbered(rows)) : await fillForm(db.settings.get(), f, metaOf(r), numbered(rows));
   // 용어집에 뜻을 적어 둔 말은 AI 설명 대신 그 뜻을 쓴다
   if (base) { const mine = new Map(db.settings.get().terms.filter(t => t.desc).map(t => [norm(t.term), t.desc])); a.data.terms = (a.data.terms || []).map(t => ({ ...t, desc: mine.get(norm(t.term || '')) || t.desc })); }
-  const doc = { name: f.name, left: open(r), lines: base ? check(r, minutesLines(a.data, { when: dateFromName(r.name), people: r.want?.people.join(', ') }), rows) : linked(r, a.data, rows) };
+  const doc = { name: f.name, left: open(r), auto: autos(r).length, lines: base ? check(r, minutesLines(a.data, { when: dateFromName(r.name), people: r.want?.people.join(', ') }), rows) : linked(r, a.data, rows) };
   r.won += costWon(a.usage, 'flash'); r.docs = [...(r.docs || []).filter(d => d.name !== f.name), doc].sort((x, y) => (y.name === BASE) - (x.name === BASE));
   await db.save(r); if (rec?.id === r.id) { tab = r.docs.indexOf(doc); render(); }
 }
 /** 갈린 곳의 두 결과를 함께 담아 클로드로 넘긴다. 공유할 수 없는 기기에서는 파일로 저장한다 */
 async function toClaude(r) {
   const at = p => r.parts.length > 1 ? `${clock(p.a)}~${clock(p.b)} ` : '', own = i => i > 0 && r.parts[i].group !== 'all', part = new Map(r.parts.flatMap((p, i) => (p.lines || []).map(l => [l, i])));
-  const warn = r.parts.flatMap((p, i) => [...(p.warn || []), ...(p.once ? ['한 번만 들은 결과라 틀린 곳이 표시되어 있지 않음'] : []), ...(p.lines ? own(i) ? [`화자 번호가 앞부분과 다를 수 있어 '${i + 1}부-'를 붙임`] : [] : ['변환하지 못한 구간'])].map(w => at(p) + w));
+  const warn = r.parts.flatMap((p, i) => [...(p.warn || []), ...((p.lines || []).some(l => l.toks.some(t => t.auto)) ? ['AI가 앞뒤 내용으로 고른 말이 섞여 있어 확정된 것은 아님'] : []), ...(p.once ? ['한 번만 들은 결과라 틀린 곳이 표시되어 있지 않음'] : []), ...(p.lines ? own(i) ? [`화자 번호가 앞부분과 다를 수 있어 '${i + 1}부-'를 붙임`] : [] : ['변환하지 못한 구간'])].map(w => at(p) + w));
+  if (r.want?.easy && open(r)) warn.unshift('가벼운 회의임. 갈린 곳은 묻지 말고 앞뒤로 보아 가능성이 높은 쪽으로 골라 정리할 것');
   const name = o => { const i = part.get(o.l); return own(i) && !r.speakers[who(r, i, o.l.s)] ? `${i + 1}부-${o.who}` : o.who; };
   const text = claudeText({ name: r.name, when: dateFromName(r.name), duration: r.duration, people: r.want?.people, topic: r.want?.topic, warn }, rowsOf(r).map(o => ({ ...o, who: name(o), x: bothText(o.l) })));
   const file = new File(['\uFEFF' + text], `${r.name}_녹취록.txt`, { type: 'text/plain' });
@@ -182,6 +194,24 @@ async function saveFiles(r) {
   (r.docs || []).forEach((d, i) => setTimeout(() => saveBlob(`${r.name}_${d.name}.html`, new Blob([toHtml(d, `${r.name}_${d.name}`, s)], { type: 'text/html' })), 800 * (i + 1)));
 }
 const untold = r => rowsOf(r).filter(o => isEnglish(o.x) && !o.l.ko);
+/** 갈린 곳을 앞뒤 내용으로 골라 채운다. 고른 곳은 표시해 두고 되돌릴 수 있다 */
+async function pickAll(r, skipMust) {
+  for (const p of r.parts) {
+    const G = p.lines ? splits(p.lines, skipMust) : [];
+    for (let i = 0; i < G.length; i += 60) {
+      const part = G.slice(i, i + 60), a = await decide(db.settings.get(), part.map((g, n) => ({ n, line: g.line, a: g.a, b: g.b })), metaOf(r)); r.won += costWon(a.usage, 'flash');
+      const pick = new Map(a.data.map(d => [d.n, d.pick])); part.forEach((g, n) => { if (pick.has(n)) choose(g.group, pick.get(n) === 'b' ? 2 : 1); }); await db.save(r); // 답이 빠진 곳은 표시로 남긴다
+    }
+  }
+}
+function pickSheet() {
+  const n = open(rec), m = must(rec), A = autos(rec).length, note = rec.docs?.length ? ' 회의록에 반영하려면 회의록의 다시 만들기를 누르세요.' : '';
+  const go = skip => work('다르게 들린 부분을 고르는 중', async r => { const was = autos(r).length; await pickAll(r, skip); toast(`${autos(r).length - was}곳을 골랐습니다.${note}`); });
+  openSheet(el('h2', { textContent: '다르게 들린 부분, AI에게 맡기기' }), el('p', { className: 'hint', textContent: '두 번 들었을 때 서로 다르게 들린 부분입니다. AI가 앞뒤 내용을 보고 맞을 가능성이 높은 쪽을 고릅니다. 고른 말에는 점선이 남고, 누르면 직접 듣고 바꿀 수 있습니다.' }),
+    m && n > m ? choice(`중요한 ${m}곳만 남기고 고르기`, '숫자·이름·날짜는 직접 듣고, 나머지 사소한 차이는 건너뛸 때', () => go(true), 'main') : null,
+    n ? choice(`${n}곳 모두 고르기`, m ? `가벼운 회의일 때. 숫자·이름 ${m}곳도 AI가 고르므로 틀릴 수 있습니다` : '남은 곳은 숫자나 이름이 아닌 사소한 차이입니다', () => go(false)) : null,
+    A ? choice(`AI가 고른 ${A}곳 되돌리기`, '직접 듣고 고르고 싶을 때', () => { rec.parts.forEach(p => unchoose(p.lines || [])); close(); commit(); }) : null, closeBtn());
+}
 async function addKorean(r) {
   const rows = untold(r);
   for (let i = 0; i < rows.length; i += 60) {
@@ -252,7 +282,8 @@ function render() {
   $('tabs').replaceChildren(...(docs.length ? ['녹취', ...docs.map(d => d.name)].map((x, i) => { const b = el('button', { textContent: x, onclick: () => { tab = i - 1; render(); scrollTo(0, 0); } }); b.setAttribute('aria-pressed', i - 1 === tab); return b; }) : []));
   $('view').classList.toggle('isdoc', tab >= 0);
   if (tab >= 0) { showDoc(docs[tab]); return; }
-  if (open(rec)) $('warn').append(el('p', { className: 'hint', textContent: '노란 곳은 두 번 들은 결과가 다른 곳입니다. 숫자·이름처럼 틀리면 안 되는 곳부터 아래 단추로 차례로 확인하세요.' }));
+  if (open(rec)) $('warn').append(el('p', { className: 'hint', textContent: '노란 곳은 두 번 들었을 때 서로 다르게 들린 부분입니다. 누르면 그 부분을 듣고, 둘 중에 고르거나 직접 적을 수 있습니다. 아래 단추를 누르면 숫자·이름처럼 틀리면 안 되는 곳부터 차례로 보여 줍니다.' }));
+  if (open(rec) || autos(rec).length) $('warn').append(el('button', { className: 'plain', textContent: open(rec) ? `다르게 들린 ${open(rec)}곳, AI에게 맡기기` : `AI가 고른 곳 ${autos(rec).length}`, onclick: () => busy ? toast('변환이 끝난 뒤 누를 수 있습니다.') : pickSheet() }));
   $('text').replaceChildren(...rec.parts.flatMap((p, pi) => [
     rec.parts.length > 1 && p.lines ? el('p', { className: 'part', textContent: `${pi + 1}부 · ${clock(p.a)}부터${!pi ? '' : p.group === 'all' ? ' (목소리로 같은 사람을 맞췄습니다. 다르면 이름을 눌러 바꾸세요)' : ' (화자 번호가 앞부분과 다를 수 있습니다)'}` }) : null,
     ...(p.lines || []).map(l => lineEl(p, pi, l)),
@@ -265,7 +296,7 @@ function lineEl(p, pi, l) {
     if (typeof t === 'string') { tx.append(t); return; }
     const act = e => { if (e.type === 'click' || e.key === 'Enter') sheet(p, l, ti); };
     if (t.k === 'diff' && !t.ok) tx.append(el('mark', { className: t.must ? 'must' : 'minor', textContent: t.x || '＋', tabIndex: 0, role: 'button', ariaLabel: `${t.must ? '꼭 확인' : '확인할 곳'}: ${t.x || '빠진 말'}`, onclick: act, onkeydown: act }));
-    else if (t.x) tx.append(el('span', { className: t.k === 'fix' ? 'fix' : '', textContent: t.x, tabIndex: 0, role: 'button', onclick: act, onkeydown: act }));
+    else if (t.x || t.auto) tx.append(el('span', { className: t.k === 'fix' ? 'fix' : t.auto ? 'auto' : '', textContent: t.x || '＋', tabIndex: 0, role: 'button', onclick: act, onkeydown: act }));
   });
   const short = l.toks.map(t => typeof t === 'string' ? t : t.x || '＋').join('').length <= 12; // 짧은 맞장구는 한 줄로
   const d = el('div', { className: short ? 'ln short' : 'ln' },
@@ -287,24 +318,30 @@ function sheet(p, l, ti) {
   const t = l.toks[ti], isFix = t.k === 'fix', flat = plain(l.toks);
   // 줄 안에서의 위치로 재생 시점을 어림한다
   const before = plain(l.toks.slice(0, ti)).length, nx = p.lines[p.lines.indexOf(l) + 1]?.t ?? p.b;
-  const at = Math.max(p.a, l.t + Math.max(0, Math.min(nx - l.t, flat.length / 5)) * before / Math.max(1, flat.length) - 2);
-  const input = el('input', { type: 'text', value: '', placeholder: '직접 입력', ariaLabel: '직접 입력' });
+  const mid = whenSaid(l, before, flat.length, nx);
+  // 앞뒤 5초만 들려주고 멈춘다. 자리는 어림한 값이라 5초씩 옮길 수 있다
+  let from = Math.max(p.a, mid - 5); const span = el('p', { className: 'hint' }), hear = by => { from = Math.max(p.a, Math.min(Math.max(p.a, p.b - 3), from + by)); const to = Math.min(p.b, from + 10 + Math.min(5, (t.x || '').length / 5)); span.textContent = `${clock(from)}~${clock(to)}을 들려줍니다. 원하는 말이 없으면 5초씩 옮겨 보세요.`; if (by != null) playAt(from, to); };
+  span.textContent = '이 말의 앞뒤 5초를 들려주고 멈춥니다.';
+  const input = el('input', { type: 'text', value: '', placeholder: '들은 말을 직접 입력', ariaLabel: '직접 입력' });
   const learn = el('input', { type: 'checkbox' }), ctx = el('input', { type: 'text', placeholder: '근처에 이 말이 있을 때만 (선택, 쉼표로 구분)', ariaLabel: '문맥어', hidden: true });
   learn.onchange = () => { ctx.hidden = !learn.checked; };
-  const pickIt = (x, sure = true) => {
+  // 창을 연 사이 AI가 골라 자리가 바뀌어도, 화면에 보이는 말이 그대로 저장되게 몇 번째 결과인지를 함께 넘긴다
+  const cur = t.side || 1, X = t.x, ALT = t.alt;
+  const pickIt = (x, sure = true, side = 0) => {
     const wrongs = isFix ? [] : [t.x, t.alt].filter(w => w && norm(w) !== norm(x) && !/\d/.test(w + x)); // 숫자는 외우지 않는다
     if (x !== t.x) delete l.ko;
     if (learn.checked && wrongs.some(w => norm(w).length < 2) && !ctx.value.trim()) return toast('한 글자는 다른 말까지 바꿀 수 있어, 근처에 있을 말을 함께 적어야 합니다.');
     if (sure && learn.checked && x && wrongs.length) { const s = db.settings.get(), c = ctx.value.split(',').map(v => v.trim()).filter(Boolean); db.settings.set({ rules: [...s.rules.filter(r => !wrongs.includes(r.wrong)), ...wrongs.map(wrong => ({ wrong, right: x, ctx: c }))] }); toast('다음 변환부터 자동으로 고칩니다.'); }
-    l.toks[ti] = { ...t, k: 'diff', x, ok: true, alt: t.alt ?? t.from }; close(); commitLine(p, l);
+    if (side) { const g = groupOf(p.lines, t); setSide(g, side); close(); return g.length > 1 ? commit() : commitLine(p, l); }
+    const { auto, g, side: was, ...keep } = t; l.toks[ti] = { ...keep, k: 'diff', x, ok: true, alt: t.alt ?? t.from }; close(); commitLine(p, l);
   };
   const noLearn = isFix || /\d/.test((t.x || '') + (t.alt || ''));
   openSheet(
-    el('h2', { textContent: isFix ? '용어집으로 고친 곳' : t.ok ? '확인한 곳' : '두 번 들은 결과가 다릅니다' }),
-    el('p', { className: 'hint', textContent: isFix ? `처음 들은 말: ${t.from}` : '들어 보고 맞는 쪽을 고르세요.' }),
-    el('button', { textContent: '이 부분 듣기', onclick: () => playAt(at) }),
+    el('h2', { textContent: isFix ? '용어집으로 고친 곳' : t.auto ? 'AI가 고른 곳' : t.ok ? '확인한 곳' : '두 번 듣고 서로 다르게 들렸습니다' }),
+    el('p', { className: 'hint', textContent: isFix ? `처음 들은 말: ${t.from}` : '들어 보고 맞는 쪽을 고르거나, 둘 다 틀렸으면 직접 적으세요.' }),
+    el('div', { className: 'row hear' }, el('button', { className: 'plain', textContent: '◀ 5초 앞', ariaLabel: '5초 앞부터 듣기', onclick: () => hear(-5) }), el('button', { textContent: '▶ 앞뒤 5초 듣기', onclick: () => hear(0) }), el('button', { className: 'plain', textContent: '5초 뒤 ▶', ariaLabel: '5초 뒤부터 듣기', onclick: () => hear(5) })), span,
     ...(isFix ? [el('button', { className: 'opt', onclick: () => pickIt(t.x) }, t.x, el('small', { textContent: '고친 말' })), el('button', { className: 'opt', onclick: () => pickIt(t.from) }, t.from, el('small', { textContent: '원래대로 되돌리기' }))]
-      : [el('button', { className: 'opt', onclick: () => pickIt(t.x) }, t.x || '(말 없음)', el('small', { textContent: '첫 번째' })), el('button', { className: 'opt', onclick: () => pickIt(t.alt) }, t.alt || '(말 없음)', el('small', { textContent: '두 번째' }))]),
+      : [el('button', { className: 'opt', onclick: () => pickIt(X, true, cur) }, X || '(말 없음)', el('small', { textContent: t.ok ? '지금 고른 말' : '첫 번째' })), el('button', { className: 'opt', onclick: () => pickIt(ALT, true, 3 - cur) }, ALT || '(말 없음)', el('small', { textContent: t.ok ? '다른 후보' : '두 번째' }))]),
     el('div', { className: 'row' }, input, el('button', { textContent: '적용', onclick: () => input.value.trim() && pickIt(input.value.trim()) })),
     isFix ? null : el('button', { className: 'opt', textContent: '못 알아듣겠음', onclick: () => { learn.checked = false; pickIt('[불명확]', false); } }),
     noLearn ? null : el('label', { className: 'chk' }, learn, '고른 말을 기억해 다음부터 자동으로 고치기'), noLearn ? null : ctx,
@@ -338,21 +375,24 @@ $('next').onclick = () => {
 const au = $('audio');
 /** 앞 녹음의 소리를 비운다 */
 function quiet() { $('audio').pause(); playing = -1; urls.forEach(u => u && URL.revokeObjectURL(u)); urls = []; $('seek').value = 0; $('now').textContent = '00:00'; }
-async function playAt(t) {
+let until = 0, clip = false; // until: 여기까지만 들려준다(0이면 끝까지), clip: 한 부분만 들려주는 중
+async function playAt(t, to = 0) {
+  until = 0;
   const i = Math.max(0, rec.parts.findLastIndex(p => p.a <= t)), id = rec.id;
   if (!urls[i]) { const b = await db.loadAudio(id, i); if (!b) return toast('저장된 소리가 없습니다.'); urls[i] = URL.createObjectURL(b); }
   if (playing !== i) { playing = i; au.src = urls[i]; await new Promise(r => { au.onloadedmetadata = au.onerror = r; }); }
-  au.currentTime = Math.max(0, t - rec.parts[i].a); au.play().catch(() => toast('이 브라우저에서 소리를 재생하지 못했습니다.'));
+  au.currentTime = Math.max(0, t - rec.parts[i].a); until = to; clip = to > 0; au.play().catch(() => toast('이 브라우저에서 소리를 재생하지 못했습니다.'));
 }
 const nowT = () => (rec?.parts[playing]?.a || 0) + au.currentTime;
 au.ontimeupdate = () => {
-  if (!rec) return; const t = nowT(); $('now').textContent = clock(t); $('seek').value = t;
+  if (!rec) return; const t = nowT(); if (until && t >= until) { until = 0; au.pause(); } $('now').textContent = clock(t); $('seek').value = t;
   let cur = $('text').lastElementChild; while (cur && !(cur.at <= t)) cur = cur.previousElementSibling;
   const old = $('text').querySelector('.ln.on'); if (old !== cur) { old?.classList.remove('on'); cur?.classList.add('on'); }
 };
 au.onplay = au.onpause = () => { $('play').textContent = au.paused ? '재생' : '멈춤'; };
-au.onended = () => { if (rec && playing + 1 < rec.parts.length) playAt(rec.parts[playing + 1].a); };
-$('play').onclick = () => playing < 0 ? playAt(+$('seek').value) : au.paused ? au.play() : au.pause();
+au.onended = () => { if (rec && !clip && playing + 1 < rec.parts.length) playAt(rec.parts[playing + 1].a); };
+$('sheet').addEventListener('close', () => { if (until) { until = 0; au.pause(); } }); // 확인 창을 닫으면 들려주던 것도 멈춘다
+$('play').onclick = () => playing < 0 ? playAt(+$('seek').value) : au.paused ? (clip = false, au.play()) : au.pause();
 $('seek').onchange = () => playAt(+$('seek').value);
 
 /* ---------- 내보내기 ---------- */
@@ -411,8 +451,9 @@ const download = (name, text, type = 'text/plain') => saveBlob(name, new Blob([t
 function settings() {
   const s = db.settings.get(), D = $('settings');
   const key = el('input', { type: 'password', value: s.key, placeholder: 'AIza…', ariaLabel: 'API 키', autocomplete: 'off' });
-  const model = el('select', { ariaLabel: '모델', onchange: () => db.settings.set({ model: model.value }) }, ...Object.entries(MODELS).map(([v, n]) => el('option', { value: v, textContent: n, selected: v === s.model })));
-  const twice = el('input', { type: 'checkbox', checked: s.twice, onchange: () => db.settings.set({ twice: twice.checked }) });
+  const model = el('select', { ariaLabel: '모델', onchange: () => { db.settings.set({ model: model.value }); price(); } }, ...Object.entries(MODELS).map(([v, n]) => el('option', { value: v, textContent: n, selected: v === s.model })));
+  const twice = el('input', { type: 'checkbox', checked: s.twice, onchange: () => { db.settings.set({ twice: twice.checked }); price(); } });
+  const cost = el('p', { className: 'hint cost' }), price = () => { const p = { pro: model.value.includes('pro'), twice: twice.checked }; cost.textContent = `지금 설정이면 1시간에 회의록까지 ${won(perHour(p))}, 녹취록만 ${won(perHour({ ...p, only: true }))}`; }; price();
   const count = el('p', { className: 'hint' }), show = () => { const c = db.settings.get(); count.textContent = `용어 ${c.terms.length}개 · 자동으로 고칠 말 ${c.rules.length}개`; }; show();
   const formList = el('div'), forms = () => { const F = db.settings.get().forms; formList.replaceChildren(...(F.length ? F.map(f => el('div', { className: 'row' }, el('span', { textContent: f.name }), el('button', { className: 'link', textContent: '보기', onclick: () => { const a = el('textarea', { value: f.body, ariaLabel: f.name, rows: 14 }); openSheet(el('h2', { textContent: f.name }), a, el('div', { className: 'row' }, el('button', { textContent: '저장', onclick: () => { db.settings.set({ forms: db.settings.get().forms.map(x => x.name === f.name ? { name: f.name, body: a.value.trim() } : x) }); close(); forms(); } }), el('button', { className: 'danger', textContent: '양식 지우기', onclick: () => { db.settings.set({ forms: db.settings.get().forms.filter(x => x.name !== f.name) }); close(); forms(); } }), closeBtn())); } }))) : [el('p', { className: 'hint', textContent: '아직 없습니다.' })])); }; forms();
   const file = el('input', { type: 'file', accept: '.tsv,.txt,.json,text/*,application/json', multiple: true, ariaLabel: '용어집·양식·백업 파일', onchange: async () => {
@@ -422,8 +463,8 @@ function settings() {
   D.replaceChildren(el('h2', { textContent: '설정' }),
     el('h3', { textContent: '제미나이 API 키' }), el('p', { className: 'hint' }, '구글 AI Studio에서 만듭니다. 키는 이 기기에만 저장되고, 구글로만 전송됩니다. ', el('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener', textContent: '키 만들기' })),
     el('div', { className: 'row' }, key, el('button', { textContent: '저장', onclick: async e => { e.target.disabled = true; const m = await checkKey(key.value.trim()); e.target.disabled = false; if (m) return toast(m); db.settings.set({ key: key.value.trim() }); $('setup').hidden = true; toast('키를 저장했습니다.'); if (await shared()) { $('settings').close(); receive(); } } })),
-    el('p', { className: 'hint', textContent: '무료 키로 쓰면 녹음 내용이 구글의 제품 개선에 쓰일 수 있습니다. 업무 녹음은 결제를 설정한 키로 쓰세요.' }),
-    el('h3', { textContent: '받아쓰기' }), model, el('p', { className: 'hint', textContent: '보통은 Flash면 충분합니다. Pro는 더 비싸고 느리니, Flash 결과가 많이 틀린 녹음에만 써 보세요.' }), el('label', { className: 'chk' }, twice, '두 번 듣고 비교하기'), el('p', { className: 'hint', textContent: '숫자나 계약이 걸린 회의는 켜세요. 가벼운 회의는 끄면 듣는 비용이 절반이지만, 틀린 곳이 표시되지 않습니다.' }), el('label', { className: 'chk' }, el('input', { type: 'checkbox', checked: s.autosave, onchange: e => db.settings.set({ autosave: e.target.checked }) }), '변환이 끝나면 녹취 원본과 회의록을 파일로 저장하기'), el('p', { className: 'hint', textContent: '앱을 지워도 기록이 남게 하려면 켜 두세요. 폰의 다운로드 폴더에 저장됩니다.' }),
+    el('p', { className: 'hint', textContent: '결제를 설정한 유료 키로 보낸 내용은 구글의 AI 학습에 쓰이지 않습니다. 무료 키는 쓰일 수 있으니 업무 녹음에는 쓰지 마세요.' }), el('button', { className: 'link', textContent: '처리 과정·비용·정보 보호 보기', onclick: how }),
+    el('h3', { textContent: '받아쓰기' }), model, el('p', { className: 'hint', textContent: '보통은 Flash면 충분합니다. Pro는 더 비싸고 느리니, Flash 결과가 많이 틀린 녹음에만 써 보세요.' }), el('label', { className: 'chk' }, twice, '두 번 듣고 비교하기'), el('p', { className: 'hint', textContent: '숫자나 계약이 걸린 회의는 켜세요. 가벼운 회의는 끄면 듣는 비용이 절반이지만, 틀린 곳이 표시되지 않습니다.' }), cost, el('label', { className: 'chk' }, el('input', { type: 'checkbox', checked: s.autosave, onchange: e => db.settings.set({ autosave: e.target.checked }) }), '변환이 끝나면 녹취 원본과 회의록을 파일로 저장하기'), el('p', { className: 'hint', textContent: '앱을 지워도 기록이 남게 하려면 켜 두세요. 폰의 다운로드 폴더에 저장됩니다.' }),
     el('h3', { textContent: '파일 불러오기' }), el('p', { className: 'hint', textContent: '용어집, 정리 양식, 백업 파일을 알아서 구분합니다. 다른 앱에서 두번듣기로 공유해도 됩니다.' }), file,
     el('h3', { textContent: '정리 양식' }), el('p', { className: 'hint', textContent: '회사 보고 양식처럼 정해진 틀로 자주 정리할 때 씁니다. 변환 전이나 더보기에서 고릅니다.' }), formList,
     el('h3', { textContent: '용어집' }), count, el('p', { className: 'hint', textContent: '사람 이름, 회사명, 전문용어가 자꾸 틀릴 때 넣어 두세요. 용어 목록은 제미나이로 전송됩니다.' }),

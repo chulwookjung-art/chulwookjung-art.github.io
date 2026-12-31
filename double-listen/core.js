@@ -43,15 +43,20 @@ export function pickVoices(lines, known = []) {
   return Object.entries(best).map(([s, { d, t }]) => ({ s, a: t + .3, b: t + Math.min(d, 10) - .3 }));
 }
 
-/** 같은 화자가 이어 말한 줄을 읽기 좋은 문단으로 묶는다. */
+/** 같은 화자가 이어 말한 줄을 읽기 좋은 문단으로 묶는다. 묶기 전의 시각은 m: [[글자 자리, 줄 시작부터 몇 초]]에 남긴다 */
 export function mergeLines(lines, max = 220) {
   const out = [];
   for (const l of lines) {
     const p = out.at(-1);
-    if (p && p.s === l.s && p.x.length + l.x.length < max && l.t - p.end < 20) { p.x += ' ' + l.x; p.end = l.t; }
-    else out.push({ ...l, end: l.t });
+    if (p && p.s === l.s && p.x.length + l.x.length < max && l.t - p.end < 20) { p.m.push([p.x.length + 1, l.t - p.t]); p.x += ' ' + l.x; p.end = l.t; }
+    else out.push({ ...l, end: l.t, m: [[0, 0]] });
   }
-  return out.map(({ t, s, x }) => ({ t, s, x }));
+  return out.map(({ t, s, x, m }) => ({ t, s, x, ...(m.length > 1 ? { m } : {}) }));
+}
+/** 줄 안의 at번째 글자를 말한 때를 어림한다. next = 다음 줄이 시작하는 때 */
+export function whenSaid(l, at, len, next) {
+  const m = l.m || [[0, 0]], i = Math.max(0, m.findLastIndex(q => q[0] <= at)), [c, d] = m[i], end = m[i + 1], n = Math.max(1, (end ? end[0] : len) - c), gap = Math.max(0, (end ? l.t + end[1] : next) - l.t - d);
+  return l.t + d + Math.min(gap, n / 5) * Math.min(1, (at - c) / n); // 말은 1초에 다섯 글자쯤이고, 그 뒤는 쉰 것으로 본다
 }
 
 /** Myers 비교. 같은 글자 구간을 [a, b, 길이]로 돌려준다. 너무 다르면(메모리가 차이의 제곱으로 는다) null. */
@@ -136,7 +141,7 @@ export function compare(linesA, linesB) {
     }
     pa = ra + len; pb = rb + len;
   }
-  const out = linesA.map(l => ({ t: l.t, s: l.s, toks: [] }));
+  const out = linesA.map(l => ({ t: l.t, s: l.s, ...(l.m ? { m: l.m } : {}), toks: [] }));
   const push = (li, tok) => {
     const T = out[li].toks;
     if (typeof tok === 'string' && typeof T.at(-1) === 'string') T[T.length - 1] += ' ' + tok; else T.push(tok);
@@ -153,10 +158,10 @@ export function compare(linesA, linesB) {
     if (i0 < w) continue;
     if (!mine.length) { push(A.words[Math.max(0, i0 - 1)]?.li ?? 0, { k: 'diff', x: '', alt }); continue; }
     // 여러 줄에 걸치면 줄마다 나누고, 다른 후보는 첫 줄에 보인다
-    let first = true;
+    let first = true; const g = A.words[i0].li !== A.words[i1 - 1].li ? { g: i0, n: new Set(A.words.slice(i0, i1).map(q => q.li)).size } : {};
     for (let i = i0; i < i1;) {
       const li = A.words[i].li; let j = i; while (j < i1 && A.words[j].li === li) j++;
-      push(li, { k: 'diff', x: A.words.slice(i, j).map(q => q.w).join(' '), alt: first ? alt : '', ...(first ? {} : { cont: true }) });
+      push(li, { k: 'diff', x: A.words.slice(i, j).map(q => q.w).join(' '), alt: first ? alt : '', ...g, ...(first ? {} : { cont: true }) });
       first = false; i = j;
     }
     w = i1;
@@ -290,6 +295,23 @@ export function gaps(linesA, linesB, dur) {
 export const plain = toks => toks.map(t => typeof t === 'string' ? t : t.x).join('');
 /** 확인하지 않은 곳은 낱말 뒤에 (?), 한 번만 들린 말은 [말?] */
 export const lineText = l => l.toks.map(t => typeof t === 'string' ? t : t.k === 'diff' && !t.ok ? (t.x ? `${t.x}(?)` : t.alt ? `[${t.alt}?]` : '') : t.x).join('').replace(/\s+/g, ' ').trim();
+/** 갈린 말 하나와 묶인 조각들 [{q, l}]. 여러 줄에 걸친 말은 번호(g)가 같다 */
+export const groupOf = (lines, t) => lines.flatMap(l => l.toks.filter(q => q === t || (t.g != null && q.k === 'diff' && q.g === t.g)).map(q => ({ q, l })));
+/** 묶음을 첫 번째(1) 또는 두 번째(2) 결과로 맞춘다. 몇 번을 불러도 결과가 같다. 말이 바뀐 줄의 옛 번역은 지운다 */
+export const setSide = (group, side) => group.forEach(({ q, l }) => { if ((q.side || 1) !== side) { [q.x, q.alt] = [q.alt, q.x]; q.side = side; delete l.ko; } q.ok = true; delete q.auto; });
+/** AI가 고른 쪽을 반영한다. 그 사이 사람이 고른 곳은 건드리지 않는다 */
+export const choose = (group, side) => { if (group.some(d => d.q.ok || !d.l.toks.includes(d.q))) return; setSide(group, side); group.forEach(d => { d.q.auto = true; }); };
+/** AI가 고른 곳을 고르기 전으로 되돌린다 */
+export const unchoose = lines => lines.forEach(l => l.toks.forEach(q => { if (q.auto) { setSide([{ q, l }], 1); delete q.ok; delete q.side; } }));
+/** AI에게 고르게 할 갈린 곳들. skipMust면 틀리면 안 되는 곳은 남긴다. 앞 조각이 이미 고쳐진 나머지 조각은 사람이 보게 둔다 */
+export function splits(lines, skipMust) {
+  const D = lines.flatMap(l => l.toks.filter(t => t.k === 'diff')), old = new Set(D.filter((t, i) => t.g == null && D[i + 1]?.cont && D[i + 1].g == null)); // 묶음 번호가 없던 때의 녹취는 여러 줄에 걸친 곳을 사람이 보게 둔다
+  return lines.flatMap((l, li) => l.toks.flatMap((t, ti) => {
+    if (t.k !== 'diff' || t.ok || t.cont || old.has(t)) return []; const group = groupOf(lines, t); if (group.length < (t.n || 1)) return []; if (skipMust && group.some(d => d.q.must)) return [];
+    const at = l.toks.map((q, i) => i === ti ? '【 】' : typeof q === 'string' ? q : q.x).join(''), near = (q, a, b) => q ? plain(q.toks).slice(a, b) : '';
+    return [{ group, a: group.map(d => d.q.x).join(' ').trim(), b: t.alt, line: [near(lines[li - 1], -120), at, near(lines[li + 1], 0, 120)].filter(Boolean).join(' / ') }];
+  }));
+}
 /** 갈린 곳에 두 결과를 함께 적은 글: {첫 번째|두 번째}, 꼭 확인할 곳은 뒤에 !, ↑는 두 번째 결과가 앞줄에 이어 적혀 있다는 뜻 */
 export const bothText = l => l.toks.map(t => typeof t === 'string' ? t : t.k === 'diff' && !t.ok ? `{${t.x}|${t.cont && !t.alt ? '↑' : t.alt}}${t.must ? '!' : ''}` : t.x).join('').replace(/\s+/g, ' ').trim();
 export const clock = s => { s = Math.floor(s); const h = Math.floor(s / 3600), p = n => String(n).padStart(2, '0'); return (h ? h + ':' : '') + p(Math.floor(s / 60) % 60) + ':' + p(s % 60); };

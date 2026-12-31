@@ -229,7 +229,7 @@ export function mountDoc(root, doc, opt = {}) {
         of('z').length ? card('', '용어 정리', of('z').length, ...of('z').map(l => row(l, 'pt', '*'))) : null);
     } else kids.push(card('', null, null, ...L().map(l => row(l, 'raw', ''))));
     root.className = 'doc';
-    root.replaceChildren(el('header', {}, el('span', { className: 'tag', textContent: doc.name || '회의록' }), title ? el('h1', {}, text(title)) : null, acts, box, bar, help, doc.left ? el('p', { className: 'chk', textContent: `녹취에서 확인하지 않은 곳이 ${doc.left}개 있을 때 만들었습니다.` }) : null, bad ? el('p', { className: 'chk', textContent: `숫자 ${bad}개를 확인해 주세요.` }) : null), ...kids.filter(Boolean), undo, unsaved);
+    root.replaceChildren(el('header', {}, el('span', { className: 'tag', textContent: doc.name || '회의록' }), title ? el('h1', {}, text(title)) : null, acts, box, bar, help, doc.left ? el('p', { className: 'chk', textContent: `녹취에서 확인하지 않은 곳이 ${doc.left}개 있을 때 만들었습니다.` }) : null, doc.auto ? el('p', { className: 'chk', textContent: `두 번 들은 결과가 달라 AI가 고른 곳이 ${doc.auto}개 들어 있습니다. 중요한 숫자는 확인하세요.` }) : null, bad ? el('p', { className: 'chk', textContent: `숫자 ${bad}개를 확인해 주세요.` }) : null), ...kids.filter(Boolean), undo, unsaved);
   }
   draw();
   if (opt.alone) addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });

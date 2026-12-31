@@ -195,9 +195,10 @@ export function parseGlossary(text) {
   for (const line of text.replace(/\uFEFF/g, '').split(/\r?\n/)) {
     if (!line.trim()) continue;
     const c = line.split('\t').map(v => v.trim().replace(/^"(.*)"$/, '$1').replace(/""/g, '"'));
-    if (c.length > 1 && (c[0] === '잘못 들린 말' || c.includes('표기'))) { head = c; continue; }
+    if (c.length > 1 && (c[0] === '잘못 들린 말' || c[0] === '헷갈리는 말' || c.includes('표기'))) { head = c; continue; }
     if (head && c.length > 1) {
       if (head[0] === '잘못 들린 말') { if (c[0] && c[1]) rules.push({ wrong: c[0], right: c[1], ctx: list(c[2]) }); }
+      else if (head[0] === '헷갈리는 말') { if (c[0] && c[1]) rules.push({ wrong: c[0], right: c[1], ctx: list(c[2]), ask: true, ...(c[3] ? { why: c[3] } : {}) }); }
       else { const v = c[head.indexOf('표기')]; if (v) terms.push({ term: v, sound: c[head.indexOf('들리는 말')] || '', ...(c[head.indexOf('뜻')] ? { desc: c[head.indexOf('뜻')] } : {}) }); }
       continue;
     }
@@ -208,7 +209,7 @@ export function parseGlossary(text) {
   }
   return { terms: terms.filter(x => x.term), rules };
 }
-export const formatGlossary = ({ terms, rules }) => ['표기\t들리는 말\t뜻', ...terms.map(x => `${x.term}\t${x.sound}\t${x.desc || ''}`), '', '잘못 들린 말\t바른 표기\t문맥어', ...rules.map(x => `${x.wrong}\t${x.right}\t${x.ctx.join(',')}`)].join('\n') + '\n';
+export const formatGlossary = ({ terms, rules }) => ['표기\t들리는 말\t뜻', ...terms.map(x => `${x.term}\t${x.sound}\t${x.desc || ''}`), '', '잘못 들린 말\t바른 표기\t문맥어', ...rules.filter(x => !x.ask).map(x => `${x.wrong}\t${x.right}\t${x.ctx.join(',')}`), '', '헷갈리는 말\t혹시 이 말\t문맥어\t이유', ...rules.filter(x => x.ask).map(x => `${x.wrong}\t${x.right}\t${x.ctx.join(',')}\t${x.why || ''}`)].join('\n') + '\n';
 
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // 한 글자 규칙은 낱말이 거기서 끝나거나 조사가 붙을 때만 쓴다 ('구매'의 '구'를 고치지 않게)
@@ -219,6 +220,8 @@ const finder = rules => {
   if (!built.has(rules)) { const byWord = new Map(rules.map(r => [r.wrong, r])); built.set(rules, { byWord, re: new RegExp('(?<![가-힣A-Za-z])(' + [...byWord.keys()].sort((a, b) => b.length - a.length).map(esc).join('|') + ')(?![A-Za-z])', 'g') }); }
   return built.get(rules);
 };
+/** 문맥어가 근처(60자)에 있는가. !로 시작하는 말이 바로 옆(12자)에 있으면 아니다 */
+const fits = (ctx, near, beside) => { const yes = ctx.filter(c => c[0] !== '!'); return !ctx.some(c => c[0] === '!' && beside.includes(c.slice(1))) && (!yes.length || yes.some(c => near.includes(c))); };
 /** 오인식 사전으로 고칠 자리들: [{i, len, right}] */
 export function findRules(text, rules) {
   if (!rules.length) return [];
@@ -227,13 +230,13 @@ export function findRules(text, rules) {
   for (const m of text.matchAll(re)) {
     const r = byWord.get(m[1]), end = m.index + m[1].length;
     const near = text.slice(Math.max(0, m.index - 60), m.index) + ' ' + text.slice(end, end + 60);
-    if ((m[1].length > 1 || JOSA.test(text.slice(end))) && (!r.ctx.length || r.ctx.some(c => near.includes(c)))) hits.push({ i: m.index, len: m[1].length, right: r.right });
+    if (((m[1].length > 1 && !(r.ask && /[가-힣]$/.test(m[1]))) || JOSA.test(text.slice(end))) && fits(r.ctx, near, text.slice(Math.max(0, m.index - 12), m.index) + ' ' + text.slice(end, end + 12))) hits.push({ i: m.index, len: m[1].length, right: r.right, ...(r.ask ? { ask: true, why: r.why } : {}) });
   }
   return hits;
 }
 const applyHits = (s, hits) => hits.reduceRight((t, h) => t.slice(0, h.i) + h.right + t.slice(h.i + h.len), s);
 
-/** 고칠 자리를 줄에 반영한다. 원문은 from에 남긴다. 결과가 갈린 곳은 양쪽 후보에 모두 적용한다. */
+/** 고칠 자리를 줄에 반영한다. 원문은 from에 남긴다. 헷갈리기 쉬운 말(ask)은 고치지 않고 두 후보로 표시해 사람이 고르게 한다. 결과가 갈린 곳은 양쪽 후보에 모두 적용한다. */
 export function applyRules(lines, rules) {
   const all = lines.map(l => plain(l.toks));
   return lines.map((l, li) => {
@@ -246,14 +249,14 @@ export function applyRules(lines, rules) {
       pos += s.length;
       if (typeof t !== 'string') {
         if (t.k !== 'diff') { toks.push(t); continue; }
-        const x = applyHits(s, mine), alt = applyHits(t.alt, findRules(t.alt + ' ' + all[li], rules).filter(h => h.i + h.len <= t.alt.length));
+        const x = applyHits(s, mine.filter(h => !h.ask)), alt = applyHits(t.alt, findRules(t.alt + ' ' + all[li], rules).filter(h => !h.ask && h.i + h.len <= t.alt.length));
         toks.push(norm(x) === norm(alt) && x !== s ? { k: 'fix', x, from: s } : { ...t, x, alt });
         continue;
       }
       let at = 0;
       for (const h of mine) {
         if (h.i > at) toks.push(s.slice(at, h.i));
-        toks.push({ k: 'fix', x: h.right, from: s.substr(h.i, h.len) }); at = h.i + h.len;
+        const from = s.substr(h.i, h.len); toks.push(h.ask ? { k: 'diff', x: from, alt: h.right, must: true, why: h.why || '비슷하게 들리는 말입니다' } : { k: 'fix', x: h.right, from }); at = h.i + h.len;
       }
       if (at < s.length) toks.push(s.slice(at));
     }
@@ -268,7 +271,7 @@ const digits = s => (s.match(/\d+/g) || []).join(',');
  */
 export function applyPatches(lines, patches, terms) {
   const known = new Map(terms.map(t => [t.term, (t.sound || '').split(';').map(norm)])); let n = 0;
-  const out = lines.map(l => ({ ...l, toks: [...l.toks] }));
+  const out = lines.map(l => ({ ...l, toks: [...l.toks] })), names = new Set([...known.keys()].map(norm));
   for (const p of patches) {
     const { quote = '', wrong = '', right = '' } = p || {};
     if (!known.has(right) || norm(wrong).length < 2 || norm(wrong) === norm(right) || known.get(right).includes(norm(wrong)) || digits(wrong) !== digits(right)) continue;
@@ -276,7 +279,7 @@ export function applyPatches(lines, patches, terms) {
     search: for (const l of out) for (let i = 0; i < l.toks.length; i++) {
       const s = l.toks[i]; if (typeof s !== 'string') continue;
       const at = s.indexOf(quote); if (at < 0) continue;
-      const a = at + quote.indexOf(wrong), rest = [s.slice(0, a), { k: 'fix', x: right, from: wrong }, s.slice(a + wrong.length)].filter(Boolean);
+      const a = at + quote.indexOf(wrong), rest = [s.slice(0, a), names.has(norm(wrong)) ? { k: 'diff', x: wrong, alt: right, must: true, why: '둘 다 용어집에 있는 이름입니다' } : { k: 'fix', x: right, from: wrong }, s.slice(a + wrong.length)].filter(Boolean);
       l.toks.splice(i, 1, ...rest); n++; break search;
     }
   }
@@ -309,9 +312,20 @@ export function splits(lines, skipMust) {
   return lines.flatMap((l, li) => l.toks.flatMap((t, ti) => {
     if (t.k !== 'diff' || t.ok || t.cont || old.has(t)) return []; const group = groupOf(lines, t); if (group.length < (t.n || 1)) return []; if (skipMust && group.some(d => d.q.must)) return [];
     const at = l.toks.map((q, i) => i === ti ? '【 】' : typeof q === 'string' ? q : q.x).join(''), near = (q, a, b) => q ? plain(q.toks).slice(a, b) : '';
-    return [{ group, a: group.map(d => d.q.x).join(' ').trim(), b: t.alt, line: [near(lines[li - 1], -120), at, near(lines[li + 1], 0, 120)].filter(Boolean).join(' / ') }];
+    return [{ group, ...(t.why ? { why: t.why } : {}), a: group.map(d => d.q.x).join(' ').trim(), b: t.alt, line: [near(lines[li - 1], -120), at, near(lines[li + 1], 0, 120)].filter(Boolean).join(' / ') }];
   }));
 }
 /** 갈린 곳에 두 결과를 함께 적은 글: {첫 번째|두 번째}, 꼭 확인할 곳은 뒤에 !, ↑는 두 번째 결과가 앞줄에 이어 적혀 있다는 뜻 */
-export const bothText = l => l.toks.map(t => typeof t === 'string' ? t : t.k === 'diff' && !t.ok ? `{${t.x}|${t.cont && !t.alt ? '↑' : t.alt}}${t.must ? '!' : ''}` : t.x).join('').replace(/\s+/g, ' ').trim();
+export const bothText = l => l.toks.map(t => typeof t === 'string' ? t : t.k === 'diff' && !t.ok ? t.why ? `{${t.x}|혹시 ${t.alt}}!` : `{${t.x}|${t.cont && !t.alt ? '↑' : t.alt}}${t.must ? '!' : ''}` : t.x).join('').replace(/\s+/g, ' ').trim();
 export const clock = s => { s = Math.floor(s); const h = Math.floor(s / 3600), p = n => String(n).padStart(2, '0'); return (h ? h + ':' : '') + p(Math.floor(s / 60) % 60) + ':' + p(s % 60); };
+
+const TAIL = /(으로|에서|까지|부터|이라고|라고|은|는|이|가|을|를|의|에|도|만|로|와|과|랑|이나)$/;
+const VERB = /(다|요|죠|까|며|면|고|지만|는데|거든|니까|해서|어서|아서)$/;
+/** 사람이 고친 말에서 용어집에 넣을 만한 것만 고른다. 숫자, 말투, 긴 문장은 뺀다 */
+export function lesson(wrong, right) {
+  let [w, r] = [wrong, right].map(s => (s || '').trim().replace(/[.,!?]+$/, '')); const W = w.split(/\s+/), R = r.split(/\s+/); while (W.length === R.length && R.length > 1 && VERB.test(R.at(-1))) { W.pop(); R.pop(); } [w, r] = [W.join(' '), R.join(' ')]; // 뒤에 붙은 말투는 떼고 이름만 본다
+  const a = w.match(TAIL)?.[0], b = r.match(TAIL)?.[0], kin = j => ({ 가: '이', 는: '은', 를: '을', 와: '과', 로: '으로' })[j] || j;
+  if (b && a && kin(a) === kin(b) && norm(r).length > b.length + 1 && norm(w).length > a.length + 1) { w = w.slice(0, -a.length); r = r.slice(0, -b.length); }
+  const ok = s => norm(s).length >= 2 && norm(s).length <= 24 && s.split(/\s+/).length <= 3 && !/\d|\[불명확/.test(s);
+  return ok(w) && ok(r) && norm(w) !== norm(r) && !VERB.test(r) && !FILLER.has(r) && !FILLER.has(w) ? { wrong: w, right: r } : null;
+}

@@ -70,7 +70,37 @@ export const BASE = '회의록';
 export const notGlossary = s => /^\uFEFF?\s*[{[<]/.test(s) || (s.match(/^\[\d+:\d+/gm) || []).length > 1;
 /** 클로드에게 넘길 녹취록. info: {name, when, duration, people, topic, warn[]}, rows: [{t, who, x}] */
 export const claudeText = (info, rows) => ['이 녹취록을 meeting-html-minutes 스킬로 회의록으로 정리해 줘.', '', `[두번듣기 녹취록] ${info.name}`, `녹음한 때: ${info.when || '모름'}`, info.duration ? `길이: ${clock(info.duration)}` : '', info.people?.length ? `참석자: ${info.people.join(', ')}` : '', info.topic ? `주제: ${info.topic}` : '',
-  '표시: {가|나}는 두 번 들은 결과가 다른 곳, 뒤에 !가 붙으면 숫자·이름·날짜·부정어처럼 틀리면 안 되는 곳. {가|↑}는 두 번째 결과가 앞줄 표시 안에 이어 적혀 있는 곳', ...(info.warn || []).map(w => `주의: ${w}`)].filter((x, i) => x || i === 1).join('\n') + '\n\n' + rows.map(r => `[${clock(r.t)}] ${r.who}: ${r.x}`).join('\n') + '\n';
+  '표시: {가|나}는 두 번 들은 결과가 다른 곳, 뒤에 !가 붙으면 숫자·이름·날짜·부정어처럼 틀리면 안 되는 곳. {가|↑}는 두 번째 결과가 앞줄 표시 안에 이어 적혀 있는 곳. {가|혹시 나}는 가로 들렸지만 이름이 헷갈리기 쉬워 나일 수도 있는 곳', ...(info.warn || []).map(w => `주의: ${w}`)].filter((x, i) => x || i === 1).join('\n') + '\n\n' + rows.map(r => `[${clock(r.t)}] ${r.who}: ${r.x}`).join('\n') + '\n';
 /** 받아쓴 그대로의 원본 글. 나중에 고쳐도 바뀌지 않는다 */
 export const rawText = (r, when) => [`[녹취 원본] ${r.name}`, `녹음한 때: ${when || '모름'}`, `길이: ${clock(r.duration)}`, '※ AI가 처음 받아쓴 그대로이며, 확인하거나 고친 내용은 들어 있지 않습니다.', '',
   ...r.parts.flatMap((p, i) => p.raw ? [...(r.parts.length > 1 && i && p.group !== 'all' ? [`--- ${clock(p.a)}부터는 화자 번호가 앞부분과 다를 수 있습니다 ---`] : []), ...p.raw.map(l => `[${clock(Math.min(p.a + l.t, p.b))}] 화자${l.s}: ${l.x}`)] : [`[${clock(p.a)}~${clock(p.b)}] (변환하지 못한 구간)`])].join('\n') + '\n';
+
+/** 글 파일을 읽는다. 메모장에서 저장한 옛 한글 파일(euc-kr)과 UTF-16도 읽는다 */
+export function decodeText(bytes) {
+  const as = (enc, fatal) => new TextDecoder(enc, { fatal }).decode(bytes);
+  if (bytes[0] === 0xFF && bytes[1] === 0xFE) return as('utf-16le').replace(/^\uFEFF/, '');
+  try { return as('utf-8', true).replace(/^\uFEFF/, ''); } catch { return as('euc-kr'); }
+}
+/** 다른 앱에서 변환한 녹취 글을 [{t, who, x}]로 읽는다. 삼성·오터·이 앱·AI 받아쓰기 모양을 안다. head: 앞에 붙은 머리글, sure: 녹취 모양이 분명한가 */
+export function readTranscript(text) {
+  const sec = s => s.split(':').reduce((n, v) => n * 60 + +v, 0), head = []; let rows = [];
+  const list = text.replace(/[\u2060\u200b\uFEFF]/g, '').split(/\r?\n/).map(s => s.replace(/\*\*/g, '').trim().replace(/^[-*•]\s+(?=\[\d)/, '')).filter(s => s && !/^```/.test(s)); // AI가 붙인 굵게·글머리표는 뗀다
+  // 삼성: 발화자 1 (00:12) / 오터: 이름  0:12. 시각으로 끝나는 보통 문장과 가리려고, 오터 모양은 여러 번 나올 때만 이름으로 본다
+  const mark = s => { const m = s.match(/^([^:：.,!?[\]]{1,30}?)\s*(?:\(((?:\d+:)?\d+:\d\d)\)|\s((?:\d+:)?\d+:\d\d))$/); return m && { who: m[1].trim(), t: sec(m[2] || m[3]), paren: !!m[2], sure: !!m[2] && /^(발화자|화자|참석자|Speaker)\s*\d+$/i.test(m[1].trim()), wide: /(\s{2,}|\t)[\d:]+$/.test(s) }; };
+  const seen = {}; for (const s of list) { const m = mark(s); if (m && !m.sure) seen[m.who] = (seen[m.who] || 0) + 1; }
+  const many = Object.values(seen).some(n => n > 1);
+  for (const s of list) {
+    let m;
+    if (m = s.match(/^\[((?:\d+:)?\d+:\d\d)(?:\.\d+)?\]\s*(.*)$/)) { // [00:12] 화자1: 말
+      const w = m[2].match(/^([^:：]{1,20})[:：](.*)$/), clockish = w && /\d$/.test(w[1]) && /^\d/.test(w[2]) && !/^(화자|발화자|참석자|Speaker)/i.test(w[1]); // '3:30에 봅시다'의 콜론은 이름이 아니다
+      rows.push(w && !clockish ? { t: sec(m[1]), who: w[1].trim(), x: w[2].trim() } : { t: sec(m[1]), who: rows.at(-1)?.who || '화자?', x: m[2] });
+    }
+    else if ((m = mark(s)) && (m.sure || seen[m.who] > 1 || (many && m.wide) || (m.paren && m.who.length <= 10 && !/\s\S+\s/.test(m.who) && m.t >= (rows.at(-1)?.t ?? 0)))) rows.push({ t: m.t, who: m.who, x: '', src: s });
+    else if (rows.length) rows.at(-1).x += (rows.at(-1).x ? ' ' : '') + s;
+    else if (!/AI로 생성된/.test(s)) head.push(s);
+  }
+  for (let i = rows.length - 1; i > 0; i--) if (!rows[i].x && rows[i].src && !(seen[rows[i].who] > 1) && !/\d$/.test(rows[i].who)) { rows[i - 1].x += (rows[i - 1].x ? ' ' : '') + rows[i].src; rows.splice(i, 1); } // 말이 없으면 이름이 아니라 앞사람의 말이다
+  rows = rows.map(({ src, ...r }) => r); const sure = rows.length > 1;
+  if (!rows.length || head.join(' ').length > 80) rows.unshift(...head.splice(0).map(x => ({ t: 0, who: '화자?', x }))); // 머리글로 보기엔 길면 버리지 않고 본문으로 둔다
+  return { rows: rows.filter(r => r.x), head, sure };
+}

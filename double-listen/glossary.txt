@@ -1,0 +1,268 @@
+표기	들리는 말	뜻
+SMR	에스엠알	소형모듈원자로
+BWRX-300	비더블유알엑스 삼백	GVH의 300MW 비등경수로 SMR 노형 (회사 이름인 BWXT와 다름)
+GVH	지브이에이치;지이 버노바 히타치	GE Vernova Hitachi, BWRX-300 기술선
+Kairos Power	카이로스 파워;카이로스	KP-FHR 기술선
+KP-FHR	케이피 에프에이치알	Kairos 불화염 냉각 고온로
+KP-450	케이피 사백오십	Kairos 상용로 75MW × 6기
+Hermes	헤르메스	Kairos 실증로 (Hermes 1 열실증로, Hermes 2 실증로)
+TerraPower	테라파워	Natrium 기술선
+Natrium	나트륨	TerraPower 345MW 소듐냉각로 (원소 나트륨과 구분)
+X-energy	엑스에너지	Xe-100 기술선
+Xe-100	엑스이 백	X-energy 80MW 고온가스로
+NuScale	뉴스케일	VOYGR 기술선
+VOYGR	보이저	NuScale 77MW × 6기 발전소
+i-SMR	아이 에스엠알;혁신형 SMR	한국형 SMR 170MW × 4기
+Rolls-Royce SMR	롤스로이스;롤스;RR SMR	영국 470MW SMR
+Holtec SMR-300	홀텍	Holtec 300MW SMR
+Oklo Aurora	오클로	미국 초소형·고속로 기술선
+Antares	안타레스	미국 마이크로원자로 업체
+APR1400	에이피알 천사백	한국형 대형원전
+APR1000	에이피알 천	체코 두코바니 적용 노형
+AP1000	에이피 천	웨스팅하우스 대형원전
+ABWR	에이비더블유알	개량형 비등경수로
+iBR	아이비알	도시바 혁신 경수로 (구 iB1350)
+EPR2	이피알 투	EDF 차세대 대형원전
+Nuward	뉴워드	EDF 계열 SMR
+MMR	엠엠알	초소형 모듈 원자로 (Micro Modular Reactor)
+MSR	엠에스알	용융염 원자로 (선박용 MSR 포함)
+SFR	에스에프알	소듐냉각고속로
+HTGR	에이치티지알;고온가스로	고온가스로
+PGSFR	피지에스에프알	국내 소듐냉각고속로
+TRISO	트라이소	피복입자 핵연료
+HALEU	헤일루;할류	고순도 저농축 우라늄
+3.5세대	삼 점 오세대	경수로형 SMR 구분
+4세대	사세대	비경수로형 SMR 구분
+모듈화	모듈러라이제이션;모듈라이제이션	Modularization
+MEPI 모듈	엠이피아이;메피	기기 복합 모듈 (기계·전기·배관·계장)
+SC 모듈	에스씨	강판콘크리트(Steel Composite) 모듈
+DPSC 모듈	디피에스씨	Diaphragm Plate Steel Composite 모듈
+프리캐스트	프리캐스트;PC 모듈	Precast 콘크리트 모듈
+CV	씨브이	Containment Vessel, 격납용기
+RPV	알피브이	원자로 압력용기
+PAR	피에이알	구조물에 배관·트레이까지 올린 모듈 (파이프랙 등)
+PAU	피에이유	기기·장치까지 포함한 유닛 모듈
+PAB	피에이비	빌딩 모듈
+VAU	브이에이유	벤더 패키지 모듈
+파이프랙	파이프랙	Pipe Rack
+스키드	스키드	Skid
+스틱 빌트	스틱 빌트	Stick-built, 현장 시공 방식
+OSC	오에스씨;오프사이트 컨스트럭션	Off-Site Construction
+DfMA	디에프엠에이	Design for Manufacturing and Assembly
+디자인 프리즈	디자인 프리즈	Design Freeze, 설계 동결
+분절	분절	모듈을 나누는 것
+내재화	내재화	외부 역량을 사내로 확보
+커머디티	커머디티	Commodity, 벌크 자재
+AWP	에이더블유피;어드밴스드 워크 패키징	Advanced Work Packaging
+CWA	씨더블유에이	Construction Work Area
+CWP	씨더블유피	Construction Work Package
+EWP	이더블유피	Engineering Work Package
+PWP	피더블유피	Procurement Work Package
+IWP	아이더블유피	Installation Work Package
+WorkFace Planner	워크페이스 플래너	작업조별 IWP 준비 담당
+CII	씨아이아이	Construction Industry Institute
+디지털 트윈	디지털 트윈	Digital Twin
+BIM	빔	Building Information Modeling
+360 스캔	삼육공 스캔	360도 현장 촬영
+PMIS	피엠아이에스	사업관리 정보시스템
+EVM	이브이엠	기성고 관리
+크리티컬 패스	크리티컬 패스	Critical Path
+인터페이스	인터페이스	Interface
+EPC	이피씨	설계·구매·시공
+FEED	피드	기본설계 단계 (Front End Engineering Design)
+Pre-FEED	프리피드	FEED 전 단계
+FS	에프에스	타당성 조사 (Feasibility Study)
+FID	에프아이디	최종투자결정
+LOI	엘오아이	의향서
+MOU	엠오유	양해각서
+JDA	제이디에이	공동개발협약
+JV	제이브이;조인트벤처	합작
+TA	티에이	Teaming Agreement (문맥에 따라 정비 Turnaround)
+RFP	알에프피	제안요청서
+ITB	아이티비	입찰안내서
+LNTP	엘엔티피	제한적 착수지시
+NTP	엔티피	착수지시
+LSTK	엘에스티케이;럼섬 턴키	Lump Sum Turnkey
+럼섬	럼섬	Lump Sum, 총액 계약
+Cost Reimbursable	코스트 리임버서블	실비정산 계약
+Cost Plus	코스트 플러스	실비 + 보수 계약
+ECI	이씨아이	Early Contractor Involvement
+EWA	이더블유에이	Early Works Agreement
+IPD	아이피디	Integrated Project Delivery
+Concurrent Delay	컨커런트 딜레이	동시 지연
+EOT	이오티	공기연장
+LD	엘디	지체상금
+COD	씨오디	상업운전일
+BOP	비오피	보조기기 계통
+TI	티아이;터빈 아일랜드	Turbine Island
+NI	엔아이	Nuclear Island
+PGS	피지에스	Power Generation System
+P&ID	피앤아이디	배관계장도
+R&R	알앤알	역할과 책임
+OE	오이	사업주 자문
+O&M	오앤엠	운영·정비
+SPC	에스피씨	특수목적법인
+E-IRR	이 아이알알	자기자본 수익률
+CAPEX	카펙스	자본비
+LCOE	엘씨오이	균등화 발전비용
+FOAK	포악	초도호기
+NOAK	노악	후속 반복 호기
+PPA	피피에이	전력구매계약
+오프테이커	오프테이커	전력 구매자
+M/H	맨아워	투입 공수
+NRC	엔알씨	미국 원자력규제위원회
+건설허가	건설허가	Construction Permit
+운영허가	운영허가	Operating License
+건축허가	빌딩 퍼밋	Building Permit (건설허가와 다름)
+ESP	이에스피	조기부지허가
+SDA	에스디에이	표준설계승인
+GDA	지디에이	영국 설계심사
+VDR	브이디알	캐나다 노형 사전검토
+PSAR	피사르	예비안전성분석보고서
+FSAR	에프사르	최종안전성분석보고서
+NQA-1	엔큐에이 원	ASME 원자력 품질기준
+10 CFR 50 App.B	앱 비	미국 원자력 품질보증 요건
+최초 콘크리트	퍼스트 콘크리트	First Concrete
+연료장전	연료장전	Fuel Loading
+부지정지	부지정지	Site Preparation
+실증로	실증로	Demonstration Reactor
+상용로	상용로	Commercial Reactor
+가물량	가물량	확정 전의 임시 물량
+현장설명회	현설	입찰 현장설명회
+체코 두코바니	두코바니	5·6호기, 발주처 EDU II
+달링턴	달링턴;DNNP	캐나다 OPG BWRX-300 4기
+OPG	오피지	Ontario Power Generation
+폴란드 SGE	에스지이;신토스	Synthos Green Energy, BWRX-300
+Studsvik	스투즈빅;스터즈빅	스웨덴 원자력 기업
+Fortum	포튬;포텀	핀란드 전력회사
+Fermi Energia	페르미 에네르기아	에스토니아 SMR 개발사
+루마니아 Doicești	도이체슈티	발주처 RoPower
+RoPower	로파워	루마니아 SMR 발주처
+Wylfa	윌파	영국 SMR 부지, 발주처 GBE-N
+TVA 클린치리버	클린치 리버	미국 BWRX-300 1기
+Elementl	엘리멘틀	미국 원전 개발사
+Blue Energy	블루 에너지	텍사스 개발사, 조선소 모듈 방식
+DSIP	디에스아이피	국내 투자사
+케머러	케머러	미국 Kemmerer, Natrium 1호기
+Long Mott	롱 모트	텍사스 Dow, Xe-100 4기
+팰리세이즈	팰리세이즈	Palisades, SMR-300 2기
+베트남 닌투언	닌투언 2	베트남 제2원전
+코즐로두이	코즐로두이	불가리아 AP1000 2기
+영덕	영덕	국내 신규원전 APR1400 2기
+새울	새울	국내 원전 본부
+신한울	신한울	3·4호기
+바라카	바라카	UAE 원전
+힝클리 포인트 C	힝클리 포인트	영국 EPR
+로이힐	로이힐	호주 Roy Hill 철광석 사업
+아미랄	아미랄	사우디 Amiral 사업
+알다프라	알다프라	UAE 가스복합
+한수원	한수원;KHNP	한국수력원자력
+한전기술	한기	KEPCO E&C
+두산에너빌리티	두산	국내 원전 주기기 제작사
+현대건설	현대	국내 건설사
+대우건설	대우	국내 건설사
+Bechtel	벡텔	미국 EPC
+Kiewit	키위트;키윗	미국 EPC, 달링턴 시공 JV
+Aecon	에이콘	캐나다 EPC, 달링턴 시공 JV
+Fluor	플루어	미국 EPC
+Zachry	재커리	미국 EPC
+Burns & McDonnell	번스 앤 맥도넬	미국 EPC·설계사
+Black & Veatch	블랙 앤 비치	미국 EPC·설계사
+Sargent & Lundy	서전트 앤 런디	미국 원전 설계사
+McDermott	맥더모트	미국 EPC
+Quanta	콴타	미국 전력 시공사
+PCL	피씨엘	북미 시공사
+Gemma	젬마	미국 가스발전 EPC (Argan 계열)
+AtkinsRéalis	앳킨스레알리스	캐나다 설계사
+BWXT	비더블유엑스티	노형 개발사이자 핵연료·원자로 기기 제작사 (노형 이름인 BWRX-300과 다름)
+Amentum	아멘텀	미국 원자력 서비스사
+Worley	월리	엔지니어링사
+WSP	더블유에스피	캐나다 엔지니어링사
+Zeton	지톤;제톤	캐나다 모듈 설계·제작사
+Koch Modular	코크 모듈러	미국 모듈 제작사
+BOS Innovations	비오에스	캐나다 자동화 업체
+ATS Industrial Automation	에이티에스	캐나다 자동화 업체
+Tractebel	트랙터벨	벨기에 엔지니어링사 (ENGIE 계열)
+Siemens Energy	지멘스 에너지	터빈 OEM
+Mitsubishi Power	미쓰비시 파워	터빈 OEM
+삼성E&A	이앤에이	국내 플랜트 EPC
+EPRI	에프리	미국 전력연구소
+DOE	디오이	미국 에너지부
+ERCOT	어코트;얼캇	텍사스 전력망 운영기관
+PUCT	피유씨티	텍사스 공공유틸리티위원회
+TCEQ	티씨이큐	텍사스 환경위원회
+PJM	피제이엠	미국 동부 전력망 운영기관
+OCGT	오씨지티	단순사이클 가스발전
+CCGT	씨씨지티	복합화력
+HRSG	에이치알에스지	배열회수보일러
+BESS	베스	배터리 저장장치
+GT	지티	가스터빈
+OEM	오이엠	주기기 제작사
+SCR	에스씨알	탈질설비
+Batch Zero	배치 제로	ERCOT 대형부하 연계 심사
+TEF	티이에프	Texas Energy Fund
+FEOC	피오크	우려 외국기업 규정
+데이터센터	데이터센터	D/C
+캐스크	캐스크	Cask, 사용후핵연료 저장·운반 용기
+
+잘못 들린 말	바른 표기	문맥어
+카이러스 파워	카이로스 파워	
+카르스파워	카이로스파워	
+카이로파워	카이로스파워	
+스톨츠백	Studsvik	
+키밋	Kiewit	
+히밋	Kiewit	
+키윗	Kiewit	
+GBH	GVH	
+GBT사	GVH	
+ISMR	i-SMR	
+신한홀	신한울	
+한스원	한수원	
+콘크리트 딜레이	Concurrent Delay	
+콘크리트 딜레마	Concurrent Delay	
+컨퀄트 딜레이	Concurrent Delay	
+컴포넌트 딜레이	Concurrent Delay	
+컴포넌트 릴레이	Concurrent Delay	
+MPI	MEPI	모듈,DPSC,PC
+PNID	P&ID	
+PNI	P&ID	승인,문서,발주자
+HRSD	HRSG	
+실중로	실증로	
+과물량	가물량	
+지톤	Zeton	
+파이브랙	파이프랙	
+벤다	벤더	데이터,설계
+코스 레인버스	Cost Reimbursable	
+레프트 테레이션	레퓨테이션	
+오듈	모듈	
+오주라	모듈화	
+로이엘	로이힐	
+암이랄	아미랄	
+알담프라	알다프라	
+ENA	삼성E&A	플랜트,EPC,삼성
+KT 40	KP-450	
+카펙트	CAPEX	
+
+헷갈리는 말	혹시 이 말	문맥어	이유
+BWRX	BWXT	핵연료,연료,성형,TRISO,트라이소,카이로스,카이러스,합작,제작사,압력용기,농축,!300,!삼백,!GVH,!GBH,!비등	BWRX-300은 GVH의 노형, BWXT는 핵연료를 만드는 회사입니다
+BWXT	BWRX	300,삼백,비등경수로,비등수형,!압력용기,!RPV,!제작,!BWRX	300MW 비등경수로 노형은 GVH의 BWRX-300이고, BWXT는 회사 이름입니다
+BRXT	BWXT		BWXT는 핵연료·원자로 기기 회사, BWRX-300은 GVH의 노형입니다
+BWRXT	BWXT		BWXT는 핵연료·원자로 기기 회사, BWRX-300은 GVH의 노형입니다
+키위	Kiewit	EPC,에이컨,시공,건설,JV	발음이 비슷한 이름입니다
+에이컨	Aecon	키윗,키위,EPC,건설,JV	발음이 비슷한 이름입니다
+엘리멘탈	Elementl		발음이 비슷한 이름입니다
+엘리멘트	Elementl		발음이 비슷한 이름입니다
+엘리베이터	Elementl	디벨롭,오하이오,EPC	발음이 비슷한 이름입니다
+한계	한전기술	한수원,한스원,설계사	발음이 비슷한 이름입니다
+세월호	새울	원전,호기,신한울,신한홀,한수원	발음이 비슷한 이름입니다
+세월	새울	원전,호기,신한울,신한홀,한수원	발음이 비슷한 이름입니다
+체포	체코	원전,두코바니,폴란드,수출	발음이 비슷한 이름입니다
+채고	체코	원전,두코바니,폴란드,수출	발음이 비슷한 이름입니다
+채권	체코	원전,두코바니,폴란드,건축 허가	발음이 비슷한 이름입니다
+부산	두산	현대,대우,시공,주기기	발음이 비슷한 이름입니다
+에르메스	Hermes	4세대,실증,실중,카이로스	발음이 비슷한 이름입니다
+내자화	내재화		발음이 비슷한 이름입니다
+로일	로이힐	호주,프로젝트	발음이 비슷한 이름입니다
+아메라	아미랄	사우디,OSBL	발음이 비슷한 이름입니다
+테스크	캐스크	핵연료	발음이 비슷한 이름입니다
+키위트	Kiewit		발음이 비슷한 이름입니다

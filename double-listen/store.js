@@ -10,4 +10,17 @@ export const saveAudio = (id, i, blob) => run(['audio'], 'readwrite', t => t.obj
 export const loadAudio = (id, i) => run(['audio'], 'readonly', t => t.objectStore('audio').get(`${id}/${i}`));
 export const remove = rec => run(['rec', 'audio'], 'readwrite', t => { t.objectStore('rec').delete(rec.id); rec.parts.forEach((_, i) => t.objectStore('audio').delete(`${rec.id}/${i}`)); });
 const J = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-export const settings = { get: () => ({ key: '', model: FLASH, twice: true, terms: [], rules: [], forms: [], last: {}, autosave: true, ...J('dl', {}) }), set: p => localStorage.setItem('dl', JSON.stringify({ ...J('dl', {}), ...p })) };
+// 기본 용어집(앱에 들어 있음)과 내가 넣은 용어를 따로 둔다. 같은 말이면 내 것이 이긴다
+let base = { terms: [], rules: [] };
+export const setBase = g => { base = g; };
+const over = (mine, all, k) => { const have = new Set(mine.map(x => x[k])); return [...all.filter(x => !have.has(x[k])), ...mine]; };
+const same = (x, all, k) => all.some(y => y[k] === x[k] && (k === 'wrong' ? y.right === x.right && !!y.ask === !!x.ask && `${y.ctx}` === `${x.ctx}` : (!x.desc || x.desc === y.desc) && (!x.sound || x.sound === y.sound)));
+export const settings = {
+  /** 받아쓸 때 쓰는 값: 기본 용어집까지 합친 것 */
+  get: () => { const s = settings.own(); return s.useBase ? { ...s, terms: over(s.terms, base.terms, 'term'), rules: over(s.rules, base.rules, 'wrong') } : s; },
+  /** 내가 더한 것만 (기본 용어집에 이미 있는 말은 뺀다) */
+  added: () => settings.extra(settings.own()),
+  extra: g => ({ terms: g.terms.filter(x => !same(x, base.terms, 'term')), rules: g.rules.filter(x => !same(x, base.rules, 'wrong')) }),
+  baseSize: () => base.terms.length,
+  /** 이 기기에 저장된 값 그대로. 저장할 때는 늘 이것에 더한다 */
+  own: () => ({ key: '', model: FLASH, twice: true, terms: [], rules: [], forms: [], last: {}, autosave: true, useBase: true, mode: '', ...J('dl', {}) }), set: p => localStorage.setItem('dl', JSON.stringify({ ...J('dl', {}), ...p })) };

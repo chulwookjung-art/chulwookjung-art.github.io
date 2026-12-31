@@ -64,3 +64,5 @@ textarea{min-height:130px;line-height:1.6}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 #view.isdoc{max-width:940px}
 @media print{body{background:#fff;padding:0}#home,#view>.top,#tabs,#warn,#progress,#dock,#toast,dialog{display:none!important}section{max-width:none!important;padding:0}#text{padding:0}}
+
+.opt.main{border-color:var(--key);background:rgba(36,89,224,.07)}

@@ -68,6 +68,9 @@ export function readBackup(text) {
 export const BASE = '회의록';
 /** 용어집으로 읽으면 안 되는 글(깨진 백업, 녹취, HTML)인가 */
 export const notGlossary = s => /^\uFEFF?\s*[{[<]/.test(s) || (s.match(/^\[\d+:\d+/gm) || []).length > 1;
+/** 클로드에게 넘길 녹취록. info: {name, when, duration, people, topic, warn[]}, rows: [{t, who, x}] */
+export const claudeText = (info, rows) => ['이 녹취록을 meeting-html-minutes 스킬로 회의록으로 정리해 줘.', '', `[두번듣기 녹취록] ${info.name}`, `녹음한 때: ${info.when || '모름'}`, info.duration ? `길이: ${clock(info.duration)}` : '', info.people?.length ? `참석자: ${info.people.join(', ')}` : '', info.topic ? `주제: ${info.topic}` : '',
+  '표시: {가|나}는 두 번 들은 결과가 다른 곳, 뒤에 !가 붙으면 숫자·이름·날짜·부정어처럼 틀리면 안 되는 곳. {가|↑}는 두 번째 결과가 앞줄 표시 안에 이어 적혀 있는 곳', ...(info.warn || []).map(w => `주의: ${w}`)].filter((x, i) => x || i === 1).join('\n') + '\n\n' + rows.map(r => `[${clock(r.t)}] ${r.who}: ${r.x}`).join('\n') + '\n';
 /** 받아쓴 그대로의 원본 글. 나중에 고쳐도 바뀌지 않는다 */
 export const rawText = (r, when) => [`[녹취 원본] ${r.name}`, `녹음한 때: ${when || '모름'}`, `길이: ${clock(r.duration)}`, '※ AI가 처음 받아쓴 그대로이며, 확인하거나 고친 내용은 들어 있지 않습니다.', '',
   ...r.parts.flatMap((p, i) => p.raw ? [...(r.parts.length > 1 && i && p.group !== 'all' ? [`--- ${clock(p.a)}부터는 화자 번호가 앞부분과 다를 수 있습니다 ---`] : []), ...p.raw.map(l => `[${clock(Math.min(p.a + l.t, p.b))}] 화자${l.s}: ${l.x}`)] : [`[${clock(p.a)}~${clock(p.b)}] (변환하지 못한 구간)`])].join('\n') + '\n';

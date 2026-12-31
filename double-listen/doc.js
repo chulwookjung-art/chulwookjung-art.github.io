@@ -126,7 +126,7 @@ export const saveBlob = (name, blob) => { const u = URL.createObjectURL(blob); e
  * alone 따로 저장된 HTML 파일인가 (저장하지 않은 내용을 알리고, 닫을 때 묻는다)
  */
 export function mountDoc(root, doc, opt = {}) {
-  let edit = false, notes = true, talk = null, draft = '', one = null, dirty = false, edits = 0, naming = false, file = opt.file || '회의록';
+  let edit = false, notes = true, talk = null, draft = '', one = null, dirty = false, edits = 0, naming = false, helping = false, file = opt.file || '회의록';
   const HINT = opt.hint || '글은 두 번, 담당과 기한은 한 번 누르면 고칩니다. 말풍선은 코멘트입니다.';
   const changed = () => { dirty = true; edits++; unsaved.hidden = !opt.alone; opt.onChange?.(); }, L = () => doc.lines, of = k => L().filter(l => l.k && k.includes(l.k));
   /** 적던 코멘트를 남긴다. '남기기'를 누르지 않고 저장해도 사라지지 않게 */
@@ -199,6 +199,7 @@ export function mountDoc(root, doc, opt = {}) {
 
   function draw() {
     const K = L().some(l => l.k), title = of('t')[0], sum = L().find(l => l.lab === '한 줄 요약'), bad = L().reduce((n, l) => n + (l.bad?.length || 0) + (l.other?.length || 0), 0), cms = L().reduce((n, l) => n + (l.c?.length || 0), 0);
+    const help = el('details', { className: 'help', open: helping, ontoggle: e => { helping = e.target.open; } }, el('summary', { textContent: '단추마다 언제 쓰나요?' }), el('dl', {}, ...[['고치기', '줄을 새로 넣거나 안건을 통째로 지울 때'], ['PDF', '더 고치지 않고 보고하거나 인쇄할 때'], ['워드', '받는 사람이 내용을 고쳐야 할 때'], ['텍스트·복사', '메일이나 메신저에 붙여넣을 때'], opt.src ? ['다른 이름으로 저장', '고친 내용과 코멘트를 남겨 두고 나중에 이어서 볼 때'] : null, opt.again ? ['다시 만들기', '녹취를 고친 뒤 회의록에 새로 반영할 때. 회의록에서 고친 내용은 사라집니다'] : null, ['내보낼 때 코멘트 포함', '검토용이면 켜고, 최종본이면 끄기']].filter(Boolean).flatMap(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })])));
     const acts = el('div', { className: 'acts' },
       pill(edit ? '고치기 끝' : '고치기', () => { edit = !edit; if (!edit) { tidy(); changed(); } draw(); }, 'blue'),
       pill('PDF', () => { if (edit) { edit = false; draw(); } document.documentElement.classList.toggle('no-notes', !notes); print(); }),
@@ -228,7 +229,7 @@ export function mountDoc(root, doc, opt = {}) {
         of('z').length ? card('', '용어 정리', of('z').length, ...of('z').map(l => row(l, 'pt', '*'))) : null);
     } else kids.push(card('', null, null, ...L().map(l => row(l, 'raw', ''))));
     root.className = 'doc';
-    root.replaceChildren(el('header', {}, el('span', { className: 'tag', textContent: doc.name || '회의록' }), title ? el('h1', {}, text(title)) : null, acts, box, bar, doc.left ? el('p', { className: 'chk', textContent: `녹취에서 확인하지 않은 곳이 ${doc.left}개 있을 때 만들었습니다.` }) : null, bad ? el('p', { className: 'chk', textContent: `숫자 ${bad}개를 확인해 주세요.` }) : null), ...kids.filter(Boolean), undo, unsaved);
+    root.replaceChildren(el('header', {}, el('span', { className: 'tag', textContent: doc.name || '회의록' }), title ? el('h1', {}, text(title)) : null, acts, box, bar, help, doc.left ? el('p', { className: 'chk', textContent: `녹취에서 확인하지 않은 곳이 ${doc.left}개 있을 때 만들었습니다.` }) : null, bad ? el('p', { className: 'chk', textContent: `숫자 ${bad}개를 확인해 주세요.` }) : null), ...kids.filter(Boolean), undo, unsaved);
   }
   draw();
   if (opt.alone) addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });

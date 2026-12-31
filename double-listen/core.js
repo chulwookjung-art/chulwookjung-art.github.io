@@ -156,7 +156,7 @@ export function compare(linesA, linesB) {
     let first = true;
     for (let i = i0; i < i1;) {
       const li = A.words[i].li; let j = i; while (j < i1 && A.words[j].li === li) j++;
-      push(li, { k: 'diff', x: A.words.slice(i, j).map(q => q.w).join(' '), alt: first ? alt : '' });
+      push(li, { k: 'diff', x: A.words.slice(i, j).map(q => q.w).join(' '), alt: first ? alt : '', ...(first ? {} : { cont: true }) });
       first = false; i = j;
     }
     w = i1;
@@ -290,4 +290,6 @@ export function gaps(linesA, linesB, dur) {
 export const plain = toks => toks.map(t => typeof t === 'string' ? t : t.x).join('');
 /** 확인하지 않은 곳은 낱말 뒤에 (?), 한 번만 들린 말은 [말?] */
 export const lineText = l => l.toks.map(t => typeof t === 'string' ? t : t.k === 'diff' && !t.ok ? (t.x ? `${t.x}(?)` : t.alt ? `[${t.alt}?]` : '') : t.x).join('').replace(/\s+/g, ' ').trim();
+/** 갈린 곳에 두 결과를 함께 적은 글: {첫 번째|두 번째}, 꼭 확인할 곳은 뒤에 !, ↑는 두 번째 결과가 앞줄에 이어 적혀 있다는 뜻 */
+export const bothText = l => l.toks.map(t => typeof t === 'string' ? t : t.k === 'diff' && !t.ok ? `{${t.x}|${t.cont && !t.alt ? '↑' : t.alt}}${t.must ? '!' : ''}` : t.x).join('').replace(/\s+/g, ' ').trim();
 export const clock = s => { s = Math.floor(s); const h = Math.floor(s / 3600), p = n => String(n).padStart(2, '0'); return (h ? h + ':' : '') + p(Math.floor(s / 60) % 60) + ':' + p(s % 60); };

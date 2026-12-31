@@ -1,6 +1,6 @@
-import { plain, parseTranscript, mergeLines, compare, parseGlossary, formatGlossary, applyRules, applyPatches, gaps, pickVoices, lineText, clock, norm } from './core.js';
+import { plain, parseTranscript, mergeLines, compare, parseGlossary, formatGlossary, applyRules, applyPatches, gaps, pickVoices, lineText, bothText, clock, norm } from './core.js';
 import { openAudio, planParts, encodePart, cutMp3 } from './audio.js';
-import { hasForms, parseForms, dateFromName, isMust, isEnglish, numbered, checkNumbers, makeBackup, readBackup, BASE, rawText, notGlossary } from './notes.js';
+import { hasForms, parseForms, dateFromName, isMust, isEnglish, numbered, checkNumbers, makeBackup, readBackup, BASE, rawText, claudeText, notGlossary } from './notes.js';
 import { listen, suggestNames, checkKey, costWon, fillForm, minutes, askAbout, translate, MODELS } from './gemini.js';
 import { el, mountDoc, minutesLines, toText, toHtml, saveBlob, edited } from './doc.js';
 import * as db from './store.js';
@@ -43,11 +43,15 @@ function options(name) {
     const people = el('input', { type: 'text', placeholder: '예: 김 부장, 이 프로', ariaLabel: '참석자' }), topic = el('input', { type: 'text', placeholder: '예: 모듈 공급 협의', ariaLabel: '주제' });
     const tr = el('input', { type: 'checkbox', checked: !!s.last.tr });
     const end = v => { D.onclose = null; D.close(); done(v); };
+    const go = only => { const v = { form: form.value, tr: tr.checked }; db.settings.set({ last: v }); end({ ...v, only, people: people.value.split(/[,/]/).map(x => x.trim()).filter(Boolean), topic: topic.value.trim() }); };
     openSheet(el('h2', { textContent: '변환 전에' }), el('p', { className: 'hint', textContent: name }),
-      el('p', { textContent: '녹취 원본과 회의록은 항상 만듭니다.' }), el('h3', { textContent: '더 만들 양식 (선택)' }), form, s.forms.length ? null : el('p', { className: 'hint', textContent: '설정에서 양식 파일을 불러오면 고를 수 있습니다.' }),
+      el('h3', { textContent: '더 만들 양식 (선택)' }), form, s.forms.length ? el('p', { className: 'hint', textContent: '정해진 보고 양식으로 내야 할 때만 고르세요. 기본 회의록은 따로 만듭니다.' }) : el('p', { className: 'hint', textContent: '설정에서 양식 파일을 불러오면 고를 수 있습니다.' }),
       el('h3', { textContent: '참석자와 주제 (선택)' }), el('div', { className: 'row' }, people), el('div', { className: 'row' }, topic), el('p', { className: 'hint', textContent: '적어 두면 화자 이름을 바로 고를 수 있고, 정리에도 들어갑니다.' }),
-      el('label', { className: 'chk' }, tr, '영어로 말한 부분에 우리말 번역 붙이기'),
-      el('div', { className: 'row' }, el('button', { textContent: '변환 시작', onclick: () => { const v = { form: form.value, tr: tr.checked }; db.settings.set({ last: v }); end({ ...v, people: people.value.split(/[,/]/).map(x => x.trim()).filter(Boolean), topic: topic.value.trim() }); } }), el('button', { className: 'ghost', textContent: '취소', onclick: () => end(null) })));
+      el('label', { className: 'chk' }, tr, '영어로 말한 부분에 우리말 번역 붙이기'), el('p', { className: 'hint', textContent: '해외 업체와 영어로 회의했을 때 켜세요.' }),
+      el('h3', { textContent: '어디까지 만들까요?' }),
+      choice('회의록까지 만들기', '이동 중이거나 폰에서 바로 보고 보내야 할 때', () => go(false), 'main'),
+      choice('녹취록만 만들기', '클로드로 회의록을 만들 때. 회의록·양식·번역을 건너뛰어 비용을 줄입니다', () => go(true)),
+      el('div', { className: 'row' }, el('button', { className: 'ghost', textContent: '취소', onclick: () => end(null) })));
     D.onclose = () => done(null);
   });
 }
@@ -107,7 +111,7 @@ async function listenAll(r) {
       if (!blobs[i]) throw new Error('저장된 소리가 없습니다. 녹음을 다시 골라 주세요.');
       const ok = [A.value, B.value].filter(Boolean).map(L => mergeLines(L)); if (!ok.length) throw A.error;
       const both = compare(ok[0], ok[1] || ok[0]); let lines = applyRules(both || compare(ok[0], ok[0]), cfg.rules);
-      p.raw = ok[0]; p.warn = gaps(ok[0], ok[1], p.b - p.a); p.group = A.value && linked ? 'all' : String(i);
+      p.once = !cfg.twice; p.raw = ok[0]; p.warn = gaps(ok[0], ok[1], p.b - p.a); p.group = A.value && linked ? 'all' : String(i);
       if (cfg.twice && !ok[1]) p.warn.push('두 번 중 한 번이 실패해 한 번만 들은 결과입니다. 갈린 곳 표시가 없습니다.');
       if (!both) p.warn.push('두 번 들은 결과가 너무 달라 비교하지 못했습니다. 첫 번째 결과만 보여 드리니 주의해서 확인하세요.');
       const terms = [...cfg.terms, ...(r.want?.people || []).map(term => ({ term, sound: '' }))];
@@ -132,10 +136,11 @@ async function listenAll(r) {
   await Promise.all(jobs);
   if (r.parts.every(p => p.state === 'done')) { delete r.voices; await db.save(r); // 목소리 견본은 이 회의가 끝나면 지운다
     const say = m => here() && step(1, m);
-    if (r.want?.tr && untold(r).length) { say('우리말로 옮기는 중'); await addKorean(r).catch(e => toast('번역하지 못했습니다. ' + e.message)); }
-    if (!r.docs?.some(d => d.name === BASE)) { say('회의록을 만드는 중'); await makeDoc(r, { name: BASE }).catch(e => toast('회의록을 만들지 못했습니다. 더보기에서 다시 할 수 있습니다. ' + e.message)); }
+    const only = r.want?.only;
+    if (!only && r.want?.tr && untold(r).length) { say('우리말로 옮기는 중'); await addKorean(r).catch(e => toast('번역하지 못했습니다. ' + e.message)); }
+    if (!only && !r.docs?.some(d => d.name === BASE)) { say('회의록을 만드는 중'); await makeDoc(r, { name: BASE }).catch(e => toast('회의록을 만들지 못했습니다. 더보기에서 다시 할 수 있습니다. ' + e.message)); }
     const f = cfg.forms.find(x => x.name === r.want?.form);
-    if (f && !r.docs?.some(d => d.name === f.name)) { say(`${f.name} 양식으로 정리하는 중`); await makeDoc(r, f).catch(e => toast('정리하지 못했습니다. 더보기에서 다시 할 수 있습니다. ' + e.message)); }
+    if (!only && f && !r.docs?.some(d => d.name === f.name)) { say(`${f.name} 양식으로 정리하는 중`); await makeDoc(r, f).catch(e => toast('정리하지 못했습니다. 더보기에서 다시 할 수 있습니다. ' + e.message)); }
     if (cfg.autosave && !r.saved) { r.saved = true; await db.save(r); saveFiles(r); }
   }
 }
@@ -157,6 +162,16 @@ async function makeDoc(r, f) {
   const doc = { name: f.name, left: open(r), lines: base ? check(r, minutesLines(a.data, { when: dateFromName(r.name), people: r.want?.people.join(', ') }), rows) : linked(r, a.data, rows) };
   r.won += costWon(a.usage, 'flash'); r.docs = [...(r.docs || []).filter(d => d.name !== f.name), doc].sort((x, y) => (y.name === BASE) - (x.name === BASE));
   await db.save(r); if (rec?.id === r.id) { tab = r.docs.indexOf(doc); render(); }
+}
+/** 갈린 곳의 두 결과를 함께 담아 클로드로 넘긴다. 공유할 수 없는 기기에서는 파일로 저장한다 */
+async function toClaude(r) {
+  const at = p => r.parts.length > 1 ? `${clock(p.a)}~${clock(p.b)} ` : '', own = i => i > 0 && r.parts[i].group !== 'all', part = new Map(r.parts.flatMap((p, i) => (p.lines || []).map(l => [l, i])));
+  const warn = r.parts.flatMap((p, i) => [...(p.warn || []), ...(p.once ? ['한 번만 들은 결과라 틀린 곳이 표시되어 있지 않음'] : []), ...(p.lines ? own(i) ? [`화자 번호가 앞부분과 다를 수 있어 '${i + 1}부-'를 붙임`] : [] : ['변환하지 못한 구간'])].map(w => at(p) + w));
+  const name = o => { const i = part.get(o.l); return own(i) && !r.speakers[who(r, i, o.l.s)] ? `${i + 1}부-${o.who}` : o.who; };
+  const text = claudeText({ name: r.name, when: dateFromName(r.name), duration: r.duration, people: r.want?.people, topic: r.want?.topic, warn }, rowsOf(r).map(o => ({ ...o, who: name(o), x: bothText(o.l) })));
+  const file = new File(['\uFEFF' + text], `${r.name}_녹취록.txt`, { type: 'text/plain' });
+  if (navigator.canShare?.({ files: [file] })) try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; }
+  saveBlob(file.name, file); toast('녹취록을 파일로 저장했습니다. 클로드에 올려 주세요.');
 }
 const saveRaw = r => download(`${r.name}_녹취원본.txt`, '\uFEFF' + rawText(r, dateFromName(r.name)));
 let src; // 내보내는 HTML 안에 함께 담을 화면 코드
@@ -180,6 +195,8 @@ async function work(msg, fn) {
   if (busy) return toast('지금 하는 작업이 끝나면 다시 눌러 주세요.');
   close(); step(1, msg); await hold(rec, fn).catch(e => toast(e.message));
 }
+/** 이름과 '언제 쓰는지' 한 줄이 함께 있는 단추 */
+const choice = (name, why, onclick, cls = '') => el('button', { className: `opt ${cls}`, onclick }, name, el('small', { textContent: why }));
 const listenTo = t => el('button', { className: 'tm', textContent: `▶ ${clock(t)}`, ariaLabel: `${clock(t)} 근거 듣기`, onclick: () => playAt(Math.max(0, t - 1)) });
 const docLine = l => el('div', { className: 'dl' }, el('p', { textContent: l.x || ' ' }, ...(l.bad?.length ? [el('span', { className: 'bad', textContent: `녹취에 없는 숫자: ${l.bad.join(', ')}` })] : [])), l.refs.length ? listenTo(l.refs[0]) : null);
 // 회의록을 고치면 잠시 모았다가 저장한다. 화면을 떠날 때는 바로 저장하고, 지울 때는 버린다
@@ -229,11 +246,13 @@ function render() {
     if (p.state === 'error') W.push(el('p', { className: 'w', textContent: `${at}변환하지 못했습니다. ${p.err}` }));
   });
   if (busy !== rec.id && rec.parts.some(p => p.state !== 'done')) W.push(el('button', { textContent: '못 끝낸 부분 다시 변환', onclick: () => { if (busy) return toast('다른 녹음을 변환 중입니다.'); transcribe(rec).catch(e => toast(e.message)); render(); } }));
+  if (busy !== rec.id && rec.want?.only && !rec.docs?.length && rec.parts.some(p => p.lines)) W.push(el('div', { className: 'row' }, el('button', { textContent: '클로드로 보내기', onclick: () => toClaude(rec) }), el('p', { className: 'hint', textContent: '공유 목록에서 Claude를 고르세요. 확인하지 않은 곳은 두 결과를 함께 보냅니다.' })));
   $('warn').replaceChildren(...W);
   const docs = rec.docs || []; if (tab >= docs.length) tab = -1;
   $('tabs').replaceChildren(...(docs.length ? ['녹취', ...docs.map(d => d.name)].map((x, i) => { const b = el('button', { textContent: x, onclick: () => { tab = i - 1; render(); scrollTo(0, 0); } }); b.setAttribute('aria-pressed', i - 1 === tab); return b; }) : []));
   $('view').classList.toggle('isdoc', tab >= 0);
   if (tab >= 0) { showDoc(docs[tab]); return; }
+  if (open(rec)) $('warn').append(el('p', { className: 'hint', textContent: '노란 곳은 두 번 들은 결과가 다른 곳입니다. 숫자·이름처럼 틀리면 안 되는 곳부터 아래 단추로 차례로 확인하세요.' }));
   $('text').replaceChildren(...rec.parts.flatMap((p, pi) => [
     rec.parts.length > 1 && p.lines ? el('p', { className: 'part', textContent: `${pi + 1}부 · ${clock(p.a)}부터${!pi ? '' : p.group === 'all' ? ' (목소리로 같은 사람을 맞췄습니다. 다르면 이름을 눌러 바꾸세요)' : ' (화자 번호가 앞부분과 다를 수 있습니다)'}` }) : null,
     ...(p.lines || []).map(l => lineEl(p, pi, l)),
@@ -344,13 +363,14 @@ $('more').onclick = () => {
   const file = () => new File(['\uFEFF' + body()], fname, { type: 'text/plain' });
   let sure = false;
   openSheet(el('h2', { textContent: doc ? doc.name : '녹취' }),
-    doc ? null : el('button', { className: 'opt', textContent: '녹취에 질문하기', onclick: askSheet }),
-    ...forms.filter(f => f.name !== doc?.name).map(f => el('button', { className: 'opt', textContent: `${f.name} 양식으로 정리`, onclick: () => remake(f) })),
-    !doc && untold(rec).length ? el('button', { className: 'opt', textContent: '영어 부분에 우리말 번역 붙이기', onclick: () => work('우리말로 옮기는 중', addKorean) }) : null,
-    el('h3', { textContent: '내보내기' }), rec.parts.some(p => p.raw) ? el('button', { className: 'opt', textContent: '녹취 원본 저장 (처음 받아쓴 그대로)', onclick: () => { saveRaw(rec); close(); } }) : null, n && !doc ? el('p', { className: 'hint', textContent: `확인하지 않은 ${n}곳은 낱말 뒤에 (?)를 붙입니다.` }) : null,
-    doc ? null : el('button', { className: 'opt', textContent: '글 복사', onclick: async () => { await navigator.clipboard.writeText(body()); close(); toast('복사했습니다.'); } }),
-    doc ? null : el('button', { className: 'opt', textContent: '확인하고 고친 녹취 저장', onclick: () => { saveBlob(fname, file()); close(); } }),
-    navigator.canShare?.({ files: [file()] }) ? el('button', { className: 'opt', textContent: '다른 앱으로 공유', onclick: () => { navigator.share({ files: [file()] }).catch(() => {}); close(); } }) : null,
+    doc ? null : choice('녹취에 질문하기', '“단가 얘기는 어떻게 됐어?”처럼 한 가지만 빨리 찾을 때', askSheet),
+    doc ? null : choice('클로드로 보내기', '클로드 구독으로 회의록을 만들 때. 확인하지 않은 곳은 두 결과를 함께 보냅니다', () => { const r = rec; close(); toClaude(r); }),
+    ...forms.filter(f => f.name !== doc?.name).map(f => choice(`${f.name} 양식으로 정리`, f.name === BASE ? '안건별로 정리한 기본 회의록이 필요할 때' : '이 양식에 맞춰 보고해야 할 때', () => remake(f))),
+    !doc && untold(rec).length ? choice('영어 부분에 우리말 번역 붙이기', '영어로 말한 내용을 우리말과 나란히 볼 때', () => work('우리말로 옮기는 중', addKorean)) : null,
+    el('h3', { textContent: '내보내기' }), rec.parts.some(p => p.raw) ? choice('녹취 원본 저장', '나중에 대조할 근거로 처음 받아쓴 그대로 남길 때', () => { saveRaw(rec); close(); }) : null, n && !doc ? el('p', { className: 'hint', textContent: `확인하지 않은 ${n}곳은 낱말 뒤에 (?)를 붙입니다.` }) : null,
+    doc ? null : choice('글 복사', '메모나 메신저에 붙여넣을 때', async () => { await navigator.clipboard.writeText(body()); close(); toast('복사했습니다.'); }),
+    doc ? null : choice('확인하고 고친 녹취 저장', '이름과 숫자를 바로잡은 녹취를 보관하거나 전달할 때', () => { saveBlob(fname, file()); close(); }),
+    navigator.canShare?.({ files: [file()] }) ? choice('다른 앱으로 공유', '카카오톡, 메일, 드라이브로 글 파일을 보낼 때', () => { navigator.share({ files: [file()] }).catch(() => {}); close(); }) : null,
     doc ? el('button', { className: 'danger', textContent: '이 정리만 지우기', onclick: () => { rec.docs.splice(tab, 1); tab = -1; close(); commit(); } }) : null,
     el('button', { className: 'danger', textContent: '이 녹취와 소리 지우기', onclick: async e => { if (busy === rec.id) return toast('변환이 끝난 뒤 지울 수 있습니다.'); if (!sure) { sure = true; e.target.textContent = '한 번 더 누르면 지웁니다'; return; } unsaved = null; await db.remove(rec); close(); home(); } }),
     closeBtn());
@@ -403,14 +423,14 @@ function settings() {
     el('h3', { textContent: '제미나이 API 키' }), el('p', { className: 'hint' }, '구글 AI Studio에서 만듭니다. 키는 이 기기에만 저장되고, 구글로만 전송됩니다. ', el('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener', textContent: '키 만들기' })),
     el('div', { className: 'row' }, key, el('button', { textContent: '저장', onclick: async e => { e.target.disabled = true; const m = await checkKey(key.value.trim()); e.target.disabled = false; if (m) return toast(m); db.settings.set({ key: key.value.trim() }); $('setup').hidden = true; toast('키를 저장했습니다.'); if (await shared()) { $('settings').close(); receive(); } } })),
     el('p', { className: 'hint', textContent: '무료 키로 쓰면 녹음 내용이 구글의 제품 개선에 쓰일 수 있습니다. 업무 녹음은 결제를 설정한 키로 쓰세요.' }),
-    el('h3', { textContent: '받아쓰기' }), model, el('label', { className: 'chk' }, twice, '두 번 듣고 비교하기 (비용 두 배, 틀린 곳을 찾기 쉬움)'), el('label', { className: 'chk' }, el('input', { type: 'checkbox', checked: s.autosave, onchange: e => db.settings.set({ autosave: e.target.checked }) }), '변환이 끝나면 녹취 원본과 회의록을 파일로 저장하기'),
+    el('h3', { textContent: '받아쓰기' }), model, el('p', { className: 'hint', textContent: '보통은 Flash면 충분합니다. Pro는 더 비싸고 느리니, Flash 결과가 많이 틀린 녹음에만 써 보세요.' }), el('label', { className: 'chk' }, twice, '두 번 듣고 비교하기'), el('p', { className: 'hint', textContent: '숫자나 계약이 걸린 회의는 켜세요. 가벼운 회의는 끄면 듣는 비용이 절반이지만, 틀린 곳이 표시되지 않습니다.' }), el('label', { className: 'chk' }, el('input', { type: 'checkbox', checked: s.autosave, onchange: e => db.settings.set({ autosave: e.target.checked }) }), '변환이 끝나면 녹취 원본과 회의록을 파일로 저장하기'), el('p', { className: 'hint', textContent: '앱을 지워도 기록이 남게 하려면 켜 두세요. 폰의 다운로드 폴더에 저장됩니다.' }),
     el('h3', { textContent: '파일 불러오기' }), el('p', { className: 'hint', textContent: '용어집, 정리 양식, 백업 파일을 알아서 구분합니다. 다른 앱에서 두번듣기로 공유해도 됩니다.' }), file,
-    el('h3', { textContent: '정리 양식' }), formList,
-    el('h3', { textContent: '용어집' }), count, el('p', { className: 'hint', textContent: '받아쓴 뒤 이름과 전문용어를 고칠 때 씁니다. 용어 목록은 제미나이로 전송됩니다.' }),
+    el('h3', { textContent: '정리 양식' }), el('p', { className: 'hint', textContent: '회사 보고 양식처럼 정해진 틀로 자주 정리할 때 씁니다. 변환 전이나 더보기에서 고릅니다.' }), formList,
+    el('h3', { textContent: '용어집' }), count, el('p', { className: 'hint', textContent: '사람 이름, 회사명, 전문용어가 자꾸 틀릴 때 넣어 두세요. 용어 목록은 제미나이로 전송됩니다.' }),
     add, el('p', { className: 'hint', textContent: '이름은 쉼표로 이어 적습니다. "잘못 들린 말 → 바른 말"은 자동으로 고치고, 괄호 안의 말이 근처에 있을 때만 고치게 할 수 있습니다.' }),
     el('div', { className: 'row' }, el('button', { textContent: '붙여넣은 용어 추가', onclick: () => { if (!add.value.trim()) return; importGlossary(add.value); add.value = ''; show(); } }), el('button', { className: 'plain', textContent: '용어집 내보내기', onclick: () => download('두번듣기_용어집.txt', '\uFEFF' + formatGlossary(db.settings.get())) })),
     el('button', { className: 'danger', textContent: '용어집 비우기', onclick: e => { if (e.target.dataset.sure) { db.settings.set({ terms: [], rules: [] }); show(); delete e.target.dataset.sure; e.target.textContent = '용어집 비우기'; } else { e.target.dataset.sure = 1; e.target.textContent = '한 번 더 누르면 비웁니다'; } } }),
-    el('h3', { textContent: '백업' }), el('p', { className: 'hint', textContent: '녹취, 정리, 용어집, 양식을 파일 하나로 저장합니다. 소리와 API 키는 들어가지 않습니다.' }), el('button', { className: 'plain', textContent: '백업 파일 만들기', onclick: async () => download(`두번듣기_백업_${new Date().toISOString().slice(0, 10)}.json`, makeBackup(await db.list(), db.settings.get()), 'application/json') }),
+    el('h3', { textContent: '백업' }), el('p', { className: 'hint', textContent: '폰을 바꾸거나 앱을 지우기 전에 만드세요. 녹취, 정리, 용어집, 양식이 들어가고 소리와 API 키는 들어가지 않습니다.' }), el('button', { className: 'plain', textContent: '백업 파일 만들기', onclick: async () => download(`두번듣기_백업_${new Date().toISOString().slice(0, 10)}.json`, makeBackup(await db.list(), db.settings.get()), 'application/json') }),
     el('div', { className: 'row' }, el('button', { className: 'ghost', textContent: '닫기', onclick: () => D.close() })));
   if (!D.open) D.showModal();
 }

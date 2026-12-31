@@ -28,6 +28,7 @@
 .doc .hl{padding-bottom:4px}.doc .hl .main>i{width:28px;height:28px;border-radius:9px;background:var(--pri);color:#fff;font:700 15px/28px Inter,sans-serif;text-align:center}.doc .hl .tx{font-size:18px;font-weight:700;line-height:1.45}
 .doc .lead{padding-left:36px;padding-bottom:6px}.doc .lead .tx{color:var(--sub)}
 .doc .topic .pt{padding-left:36px}.doc .sb{padding-left:58px}.doc .sb .tx{color:var(--sub);font-size:15px}.doc .sb .main>i{color:var(--lab)}
+.doc .gl .tx{font-size:14px}.doc .ref{padding-top:5px;padding-bottom:5px}.doc .ref .main{background:var(--offb);border-radius:10px;padding:5px 10px}.doc .ref .main>i{color:var(--wat)}
 .doc .raw .tx{white-space:pre-wrap;min-height:1.2em;display:block}
 .doc .side{display:flex;gap:2px;align-items:flex-start;white-space:nowrap}
 .doc .say{border:0;background:none;padding:6px;width:34px;height:34px;display:grid;place-items:center}.doc .say svg{width:18px;height:18px;fill:none;stroke:#8A94A6;stroke-width:1.8;stroke-linejoin:round}.doc .say.on svg{fill:#FFD98A;stroke:var(--wat)}

@@ -193,7 +193,7 @@ export function parseGlossary(text) {
     if (c.length > 1 && (c[0] === '잘못 들린 말' || c.includes('표기'))) { head = c; continue; }
     if (head && c.length > 1) {
       if (head[0] === '잘못 들린 말') { if (c[0] && c[1]) rules.push({ wrong: c[0], right: c[1], ctx: list(c[2]) }); }
-      else { const v = c[head.indexOf('표기')]; if (v) terms.push({ term: v, sound: c[head.indexOf('들리는 말')] || '' }); }
+      else { const v = c[head.indexOf('표기')]; if (v) terms.push({ term: v, sound: c[head.indexOf('들리는 말')] || '', ...(c[head.indexOf('뜻')] ? { desc: c[head.indexOf('뜻')] } : {}) }); }
       continue;
     }
     const m = line.match(/^\s*(.+?)\s*(?:→|->|=>|=)\s*(.+?)\s*(?:\(([^)]*)\))?\s*$/);
@@ -203,7 +203,7 @@ export function parseGlossary(text) {
   }
   return { terms: terms.filter(x => x.term), rules };
 }
-export const formatGlossary = ({ terms, rules }) => ['표기\t들리는 말', ...terms.map(x => `${x.term}\t${x.sound}`), '', '잘못 들린 말\t바른 표기\t문맥어', ...rules.map(x => `${x.wrong}\t${x.right}\t${x.ctx.join(',')}`)].join('\n') + '\n';
+export const formatGlossary = ({ terms, rules }) => ['표기\t들리는 말\t뜻', ...terms.map(x => `${x.term}\t${x.sound}\t${x.desc || ''}`), '', '잘못 들린 말\t바른 표기\t문맥어', ...rules.map(x => `${x.wrong}\t${x.right}\t${x.ctx.join(',')}`)].join('\n') + '\n';
 
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // 한 글자 규칙은 낱말이 거기서 끝나거나 조사가 붙을 때만 쓴다 ('구매'의 '구'를 고치지 않게)

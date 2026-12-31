@@ -46,6 +46,7 @@ export function numbersIn(s) {
 export function checkNumbers(lines, rows, given = '') {
   const all = numbersIn(rows.map(r => r.x).join('\n')), ok = numbersIn(given);
   return lines.map(l => {
+    if (l.k === 'w' || l.k === 'z') return { ...l, bad: [], other: [] }; // 용어 풀이는 녹취가 아니라 일반 지식이다
     const text = `${l.x.replace(/^\s*(\d+[.)]|[①-⑳])\s+/, '')} ${l.due || ''}`, cited = numbersIn(l.refs.map(i => rows[i]?.x || '').join('\n')), bad = [], other = [];
     const known = n => cited.has(n) || ok.has(n), val = s => String(parseFloat(s.replace(/,/g, '')));
     for (const m of text.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {

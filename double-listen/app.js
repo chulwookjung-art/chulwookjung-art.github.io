@@ -152,6 +152,8 @@ function check(r, lines, rows) {
 }
 async function makeDoc(r, f) {
   const rows = rowsOf(r), base = f.name === BASE, a = base ? await minutes(db.settings.get(), metaOf(r), numbered(rows)) : await fillForm(db.settings.get(), f, metaOf(r), numbered(rows));
+  // 용어집에 뜻을 적어 둔 말은 AI 설명 대신 그 뜻을 쓴다
+  if (base) { const mine = new Map(db.settings.get().terms.filter(t => t.desc).map(t => [norm(t.term), t.desc])); a.data.terms = (a.data.terms || []).map(t => ({ ...t, desc: mine.get(norm(t.term || '')) || t.desc })); }
   const doc = { name: f.name, left: open(r), lines: base ? check(r, minutesLines(a.data, { when: dateFromName(r.name), people: r.want?.people.join(', ') }), rows) : linked(r, a.data, rows) };
   r.won += costWon(a.usage, 'flash'); r.docs = [...(r.docs || []).filter(d => d.name !== f.name), doc].sort((x, y) => (y.name === BASE) - (x.name === BASE));
   await db.save(r); if (rec?.id === r.id) { tab = r.docs.indexOf(doc); render(); }
@@ -358,7 +360,8 @@ $('more').onclick = () => {
 /** 이름(k)이 같으면 win 쪽을 남기며 합친다 */
 const mix = (win, base, k) => [...new Map([...(base || []), ...win].map(x => [x[k], x])).values()];
 function importGlossary(text) {
-  const c = db.settings.get(), g = parseGlossary(text); db.settings.set({ terms: mix(g.terms, c.terms, 'term'), rules: mix(g.rules, c.rules, 'wrong') });
+  const c = db.settings.get(), g = parseGlossary(text); const had = new Map(c.terms.map(t => [t.term, t.desc])); // 뜻 없이 다시 가져와도 적어 둔 뜻은 남긴다
+  db.settings.set({ terms: mix(g.terms.map(t => t.desc || !had.get(t.term) ? t : { ...t, desc: had.get(t.term) }), c.terms, 'term'), rules: mix(g.rules, c.rules, 'wrong') });
   toast(g.terms.length + g.rules.length ? `용어 ${g.terms.length}개, 고칠 말 ${g.rules.length}개를 가져왔습니다.` : '가져올 용어를 찾지 못했습니다.');
 }
 const isText = f => /^text\/|json/.test(f.type) || /\.(tsv|txt|csv)$/i.test(f.name);

@@ -95,17 +95,17 @@ export function toDocx(doc, notes = true) {
 /* ---------- HTML 파일 ---------- */
 /** 혼자서 열리는 HTML. 그 안에서도 고치고, 코멘트하고, 다른 형태로 바꿀 수 있다 */
 export function toHtml(doc, file, src) {
-  const data = JSON.stringify({ doc, file }).replace(/</g, '\\u003c'), js = src.js.replace(/^export /gm, '');
+  // 녹음과 이어지는 시간 정보는 담지 않는다
+  const data = JSON.stringify({ doc: { ...doc, lines: doc.lines.map(({ refs, ...l }) => l) }, file }).replace(/</g, '\\u003c'), js = src.js.replace(/^export /gm, '');
   return `<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${xml(doc.lines.find(l => l.k === 't')?.x || file)}</title>\n<style id="doc-css">${src.css}</style></head>\n<body class="docpage"><div id="doc"></div>\n<script type="application/json" id="doc-data">${data}<\/script>\n<script type="module" id="doc-js">${js}\n${src.started ? '' : `{ const D = JSON.parse(document.getElementById('doc-data').textContent); let dirty = false; mountDoc(document.getElementById('doc'), D.doc, { file: D.file, src: { css: document.getElementById('doc-css').textContent, js: document.getElementById('doc-js').textContent, started: true }, onChange: () => { dirty = true; }, onSaved: () => { dirty = false; }, hint: '고친 내용은 HTML로 다시 저장해야 남습니다.' }); addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); }); }`}<\/script></body></html>`;
 }
 
 /* ---------- 화면 ---------- */
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter(k => k != null)); return e; };
-const mmss = s => { s = Math.floor(s); const h = Math.floor(s / 3600), p = n => String(n).padStart(2, '0'); return (h ? h + ':' : '') + p(Math.floor(s / 60) % 60) + ':' + p(s % 60); };
 export const saveBlob = (name, blob) => { const u = URL.createObjectURL(blob); el('a', { href: u, download: name }).click(); setTimeout(() => URL.revokeObjectURL(u), 9e3); };
 
 /**
- * 회의록을 그린다. opt: file 파일 이름, src {css, js}, play(초) 있으면 원음 듣기,
+ * 회의록을 그린다. opt: file 파일 이름, src {css, js},
  * onChange() 고칠 때마다, onSaved() HTML로 저장했을 때, hint 안내, again() 다시 만들기
  */
 export function mountDoc(root, doc, opt = {}) {
@@ -127,7 +127,6 @@ export function mountDoc(root, doc, opt = {}) {
   const icon = d => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s; };
   const TALK = 'M20 4H4v12h4v4l5-4h7z';
   const side = l => el('span', { className: 'side' },
-    l.refs?.length ? (opt.play ? el('button', { className: 'ref', ariaLabel: `${mmss(l.refs[0])} 근거 듣기`, onclick: () => opt.play(l.refs[0]) }, '▶', el('span', { className: 'at', textContent: ' ' + mmss(l.refs[0]) })) : el('span', { className: 'ref', textContent: mmss(l.refs[0]) })) : null,
     el('button', { className: 'say' + (l.c?.length ? ' on' : ''), ariaLabel: '코멘트', title: '코멘트', onclick: () => { talk = talk === l ? null : l; draw(); root.querySelector('.talk input')?.focus(); } }, icon(TALK)));
   const under = l => {
     const out = [];

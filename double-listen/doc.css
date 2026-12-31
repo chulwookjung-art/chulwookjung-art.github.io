@@ -27,7 +27,6 @@
 .doc .topic .pt{padding-left:36px}.doc .sb{padding-left:58px}.doc .sb .tx{color:var(--sub);font-size:15px}.doc .sb .main>i{color:var(--lab)}
 .doc .raw .tx{white-space:pre-wrap;min-height:1.2em;display:block}
 .doc .side{display:flex;gap:2px;align-items:flex-start;white-space:nowrap}
-.doc .ref{border:0;background:none;padding:5px 6px;font:600 13px/1.5 Inter,sans-serif;font-variant-numeric:tabular-nums;color:var(--prih)}.doc span.ref{color:var(--lab);font-weight:500}
 .doc .say{border:0;background:none;padding:6px;width:34px;height:34px;display:grid;place-items:center}.doc .say svg{width:18px;height:18px;fill:none;stroke:#8A94A6;stroke-width:1.8;stroke-linejoin:round}.doc .say.on svg{fill:#FFD98A;stroke:var(--wat)}
 .doc .chk{color:var(--ri);font-size:14px;padding:2px 0}
 .doc .cm{display:flex;gap:8px;justify-content:space-between;background:var(--wab);color:var(--wat);border-radius:10px;padding:8px 12px;margin:4px 0;font-size:15px}.doc .cm button{border:0;background:none;font-size:13px;color:var(--wat);text-decoration:underline;padding:0;flex:none}
@@ -39,7 +38,7 @@
 .doc [contenteditable]{display:inline-block;min-width:3em;background:var(--sel);border-radius:6px;padding:0 6px;outline:1px solid #C9D8FF}.doc [contenteditable]:focus{outline:2px solid var(--pri)}.doc .ins [contenteditable]{background:#1E293B}
 .doc [contenteditable]:empty::before{content:attr(data-empty);color:#8A94A6}.doc .bd>[contenteditable],.doc h1 [contenteditable]{display:block}
 @media (min-width:820px){.doc .two{grid-template-columns:1fr 1fr}}
-@media (max-width:480px){.doc .card{padding:16px 14px}.doc .topic .pt{padding-left:4px}.doc .lead{padding-left:0}.doc .sb{padding-left:24px}.doc .kpis{gap:6px}.doc .kpi{padding:10px}.doc h1{font-size:23px}.doc .ph{display:inline}.doc .tx{text-wrap:pretty}.doc button.ref .at{display:none}.doc button.ref{min-width:34px;height:34px}.doc .side{gap:0;margin-right:-6px}}
+@media (max-width:480px){.doc .card{padding:16px 14px}.doc .topic .pt{padding-left:4px}.doc .lead{padding-left:0}.doc .sb{padding-left:24px}.doc .kpis{gap:6px}.doc .kpi{padding:10px}.doc h1{font-size:23px}.doc .ph{display:inline}.doc .tx{text-wrap:pretty}.doc .side{gap:0;margin-right:-6px}}
 @page{size:A4;margin:14mm}
 @media print{
 .docpage{padding:0;background:#fff}.doc{font-size:10.5pt;line-height:1.5}.doc *{-webkit-print-color-adjust:exact;print-color-adjust:exact}

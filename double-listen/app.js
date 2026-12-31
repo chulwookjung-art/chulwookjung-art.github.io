@@ -145,8 +145,7 @@ function check(r, lines, rows) {
 }
 async function makeDoc(r, f) {
   const rows = rowsOf(r), base = f.name === BASE, a = base ? await minutes(db.settings.get(), metaOf(r), numbered(rows)) : await fillForm(db.settings.get(), f, metaOf(r), numbered(rows));
-  const when = [dateFromName(r.name), `(${clock(r.duration)})`].filter(Boolean).join(' ');
-  const doc = { name: f.name, left: open(r), lines: base ? check(r, minutesLines(a.data, { when: dateFromName(r.name) ? when : '', people: r.want?.people.join(', ') }), rows) : linked(r, a.data, rows) };
+  const doc = { name: f.name, left: open(r), lines: base ? check(r, minutesLines(a.data, { when: dateFromName(r.name), people: r.want?.people.join(', ') }), rows) : linked(r, a.data, rows) };
   r.won += costWon(a.usage, 'flash'); r.docs = [...(r.docs || []).filter(d => d.name !== f.name), doc].sort((x, y) => (y.name === BASE) - (x.name === BASE));
   await db.save(r); if (rec?.id === r.id) { tab = r.docs.indexOf(doc); render(); }
 }
@@ -178,7 +177,7 @@ let later;
 async function showDoc(d) {
   const r = rec, f = d.name === BASE ? { name: BASE } : db.settings.get().forms.find(x => x.name === d.name), box = el('div'); $('text').replaceChildren(box);
   const s = await docSrc().catch(() => null); if (rec !== r || !box.isConnected) return;
-  mountDoc(box, d, { file: `${r.name}_${d.name}`, src: s, play: t => playAt(Math.max(0, t - 1)), onChange: () => { clearTimeout(later); later = setTimeout(() => db.save(r), 400); }, hint: '고친 내용은 자동으로 저장됩니다. ▶를 누르면 근거가 된 말을 듣습니다.', again: f ? () => work(`${f.name} 만드는 중`, q => makeDoc(q, f)) : null });
+  mountDoc(box, d, { file: `${r.name}_${d.name}`, src: s, onChange: () => { clearTimeout(later); later = setTimeout(() => db.save(r), 400); }, hint: '고친 내용은 자동으로 저장됩니다.', again: f ? () => work(`${f.name} 만드는 중`, q => makeDoc(q, f)) : null });
 }
 function askSheet() {
   const q = el('input', { type: 'text', placeholder: '예: 단가 얘기는 어떻게 됐어?', ariaLabel: '질문' }), out = el('div');
@@ -204,7 +203,7 @@ function render() {
   const n = open(rec), m = must(rec);
   $('name').textContent = rec.name;
   $('meta').textContent = `${clock(rec.duration)}${rec.won ? ` · 약 ${Math.max(1, Math.round(rec.won)).toLocaleString()}원` : ''}`;
-  $('next').textContent = m ? `꼭 확인 ${m}` : n ? `그 밖 ${n}` : '확인 끝'; $('next').hidden = tab >= 0; $('next').disabled = !n; $('dock').hidden = !rec.parts.some(p => p.lines); $('seek').max = rec.duration;
+  $('next').textContent = m ? `꼭 확인 ${m}` : n ? `그 밖 ${n}` : '확인 끝'; $('next').hidden = tab >= 0; $('next').disabled = !n; $('dock').hidden = tab >= 0 || !rec.parts.some(p => p.lines); $('seek').max = rec.duration;
   const W = [];
   rec.parts.forEach((p, i) => {
     const at = rec.parts.length > 1 ? `${clock(p.a)}~${clock(p.b)}: ` : '';

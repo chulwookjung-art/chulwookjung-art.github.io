@@ -188,7 +188,7 @@ const remake = f => { const old = rec.docs?.find(d => d.name === f.name); if (ol
 async function showDoc(d) {
   const r = rec, f = d.name === BASE ? { name: BASE } : db.settings.get().forms.find(x => x.name === d.name), box = el('div'); $('text').replaceChildren(box);
   const s = await docSrc().catch(() => null); if (rec !== r || !box.isConnected) return;
-  mountDoc(box, d, { file: `${r.name}_${d.name}`, src: s, onChange: () => { unsaved = r; clearTimeout(later); later = setTimeout(flush, 400); }, hint: '고친 내용은 자동으로 저장됩니다.', again: f ? () => remake(f) : null });
+  mountDoc(box, d, { file: `${r.name}_${d.name}`, src: s, onChange: () => { unsaved = r; clearTimeout(later); later = setTimeout(flush, 400); }, hint: '글을 두 번 누르면 고치고, 말풍선을 누르면 코멘트를 답니다. 앱 안에서는 자동으로 저장됩니다.', again: f ? () => remake(f) : null });
 }
 function askSheet() {
   const q = el('input', { type: 'text', placeholder: '예: 단가 얘기는 어떻게 됐어?', ariaLabel: '질문' }), out = el('div');

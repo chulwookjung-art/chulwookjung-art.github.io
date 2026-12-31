@@ -97,7 +97,7 @@ export function toDocx(doc, notes = true) {
 export function toHtml(doc, file, src) {
   // 녹음과 이어지는 시간 정보는 담지 않는다
   const data = JSON.stringify({ doc: { ...doc, lines: doc.lines.map(({ refs, ...l }) => l) }, file }).replace(/</g, '\\u003c'), js = src.js.replace(/^export /gm, '');
-  return `<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${xml(doc.lines.find(l => l.k === 't')?.x || file)}</title>\n<style id="doc-css">${src.css}</style></head>\n<body class="docpage"><div id="doc"></div>\n<script type="application/json" id="doc-data">${data}<\/script>\n<script type="module" id="doc-js">${js}\n${src.started ? '' : `{ const D = JSON.parse(document.getElementById('doc-data').textContent); let dirty = false; mountDoc(document.getElementById('doc'), D.doc, { file: D.file, src: { css: document.getElementById('doc-css').textContent, js: document.getElementById('doc-js').textContent, started: true }, onChange: () => { dirty = true; }, onSaved: () => { dirty = false; }, hint: '고친 내용은 HTML로 다시 저장해야 남습니다.' }); addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); }); }`}<\/script></body></html>`;
+  return `<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${xml(doc.lines.find(l => l.k === 't')?.x || file)}</title>\n<style id="doc-css">${src.css}</style></head>\n<body class="docpage"><div id="doc"></div>\n<script type="application/json" id="doc-data">${data}<\/script>\n<script type="module" id="doc-js">${js}\n${src.started ? '' : `{ const D = JSON.parse(document.getElementById('doc-data').textContent); mountDoc(document.getElementById('doc'), D.doc, { file: D.file, src: { css: document.getElementById('doc-css').textContent, js: document.getElementById('doc-js').textContent, started: true }, alone: true }); }`}<\/script></body></html>`;
 }
 
 /** 사람이 손댄 문서인가 (다시 만들 때 물어보려고) */
@@ -109,11 +109,13 @@ export const saveBlob = (name, blob) => { const u = URL.createObjectURL(blob); e
 
 /**
  * 회의록을 그린다. opt: file 파일 이름, src {css, js},
- * onChange() 고칠 때마다, onSaved() HTML로 저장했을 때, hint 안내, again() 다시 만들기
+ * onChange() 고칠 때마다, hint 안내, again() 다시 만들기,
+ * alone 따로 저장된 HTML 파일인가 (저장하지 않은 내용을 알리고, 닫을 때 묻는다)
  */
 export function mountDoc(root, doc, opt = {}) {
-  let edit = false, notes = true, talk = null; const file = opt.file || '회의록';
-  const changed = () => opt.onChange?.(), L = () => doc.lines, of = k => L().filter(l => l.k && k.includes(l.k));
+  let edit = false, notes = true, talk = null, draft = '', one = null, dirty = false, edits = 0, naming = false, file = opt.file || '회의록';
+  const HINT = opt.hint || '글을 두 번 누르면 고치고, 말풍선을 누르면 코멘트를 답니다.';
+  const changed = () => { dirty = true; edits++; unsaved.hidden = !opt.alone; opt.onChange?.(); }, L = () => doc.lines, of = k => L().filter(l => l.k && k.includes(l.k));
   const kill = l => { const i = L().indexOf(l); let n = 1; if (l.k === 'a') while (L()[i + n] && 'lps'.includes(L()[i + n].k)) n++; if (l.k === 'p') while (L()[i + n]?.k === 's') n++; L().splice(i, n); doc.touched = true; changed(); draw(); };
   const add = (after, ...ls) => { let i = after == null ? L().length : L().indexOf(after) + 1; if (after?.k === 'p' && ls[0].k === 'p') while (L()[i]?.k === 's') i++; L().splice(i, 0, ...ls); changed(); draw(); const s = root.querySelectorAll('[contenteditable]'); [...s].find(x => !x.textContent)?.focus(); };
   const blank = (k, more) => ({ k, x: '', ph: [], mine: true, ...more });
@@ -121,26 +123,48 @@ export function mountDoc(root, doc, opt = {}) {
   /** 빈 줄을 지운다. 아래 내용이 남아 있는 안건·주요 내용은 지우지 않는다 (앞 안건에 붙어 버리므로) */
   const tidy = () => { const A = L(), keep = i => { const kids = { a: 'lps', p: 's' }[A[i].k]; for (let j = i + 1; kids && A[j]?.k && kids.includes(A[j].k); j++) if (A[j].x.trim()) return true; return false; }; A.forEach((l, i) => { if (l.k && !l.x.trim() && keep(i)) l.x = l.k === 'a' ? '(안건 제목 없음)' : '(내용 없음)'; }); doc.lines = A.filter(l => !l.k || l.x.trim()); };
 
+  /** 적던 코멘트를 남긴다. '남기기'를 누르지 않고 저장해도 사라지지 않게 */
+  const leave = () => { if (talk && draft.trim()) { talk.c = [...(talk.c || []), { x: draft.trim(), at: Date.now() }]; changed(); } talk = null; draft = ''; };
+  /* 다른 이름으로 저장: 컴퓨터에서는 저장 위치를 고르고, 폰에서는 이름을 적어 내려받는다 */
+  const page = name => new Blob([toHtml(doc, name, opt.src)], { type: 'text/html' }), saved = (name, at) => { file = name; naming = false; if (at === edits) { dirty = false; unsaved.hidden = true; } draw(); say(`${name}.html로 저장했습니다.`); };
+  const askName = () => { naming = true; draw(); const i = root.querySelector('.naming input'); i?.focus(); i?.select(); i?.scrollIntoView({ block: 'center' }); };
+  const saveAs = async () => {
+    root.querySelector('[contenteditable]:focus')?.blur(); leave(); if (edit) { edit = false; tidy(); changed(); } draw();
+    if (!window.showSaveFilePicker) return askName();
+    try {
+      const h = await showSaveFilePicker({ suggestedName: file + '.html', types: [{ description: 'HTML 문서', accept: { 'text/html': ['.html'] } }] }), name = h.name.replace(/\.html?$/i, ''), at = edits;
+      const w = await h.createWritable(); await w.write(page(name)); await w.close(); saved(name, at);
+    } catch (e) { if (e.name !== 'AbortError') askName(); }
+  };
+  const unsaved = el('div', { className: 'unsaved', hidden: true }, el('span', { textContent: '아직 저장하지 않았습니다' }), el('button', { className: 'pill blue', textContent: '다른 이름으로 저장', onclick: saveAs }));
+
+  /** 두 번 누르면 그 글만 바로 고친다 */
+  let tap = { t: 0 };
+  const twice = (e, l, key, empty) => { e.onclick = ev => { const hit = tap.l === l && tap.key === key && ev.timeStamp - tap.t < 450; tap = { l, key, t: ev.timeStamp }; if (!hit) return; one = { l, key }; const n = text(l, key, empty); e.replaceWith(n); n.focus(); const s = getSelection(); s.selectAllChildren(n); s.collapseToEnd(); }; return e; };
   /** 고칠 수 있는 글 */
   const text = (l, key = 'x', empty = '') => {
-    if (!edit) return key === 'x' && l.k ? el('span', { className: 'tx' }, ...parts(l).flatMap((s, i) => [i ? ' ' : '', el('span', { className: 'ph', textContent: s })])) : el('span', { className: 'tx', textContent: l[key] || empty });
+    const only = !edit && one?.l === l && one.key === key;
+    if (!edit && !only) return twice(key === 'x' && l.k ? el('span', { className: 'tx' }, ...parts(l).flatMap((s, i) => [i ? ' ' : '', el('span', { className: 'ph', textContent: s })])) : el('span', { className: 'tx', textContent: l[key] || empty }), l, key, empty);
     const e = el('span', { className: 'tx', textContent: l[key] || '' }); e.setAttribute('contenteditable', 'plaintext-only'); if (e.contentEditable !== 'plaintext-only') e.contentEditable = 'true';
     e.setAttribute('role', 'textbox'); e.setAttribute('aria-label', '고치기'); e.dataset.empty = empty || '내용';
     e.oninput = () => { const v = e.textContent.replace(/\s*\n\s*/g, ' '); if (v === l[key]) return; l[key] = v; l.mine = true; l.bad = []; l.other = []; if (key === 'x') l.ph = []; changed(); };
-    e.onkeydown = ev => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); e.blur(); } };
+    const old = { ...l }, back = () => { if (l[key] === old[key]) return; Object.assign(l, old); changed(); };
+    e.onkeydown = ev => { if (ev.isComposing) return; if (ev.key === 'Enter') { ev.preventDefault(); e.blur(); } if (ev.key === 'Escape' && only) { back(); e.textContent = l[key] || ''; e.blur(); } };
+    // 이 글만 되돌려 그린다. 전체를 다시 그리면 이어서 누른 단추가 먹지 않는다
+    if (only) e.onblur = () => { one = null; if (key === 'x' && !l.x.trim()) back(); if (!l.bad?.length && !l.other?.length) e.closest('.li')?.querySelectorAll('.chk').forEach(x => x.remove()); e.replaceWith(text(l, key, empty)); };
     return e;
   };
   const icon = d => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s; };
   const TALK = 'M20 4H4v12h4v4l5-4h7z';
   const side = l => el('span', { className: 'side' },
-    el('button', { className: 'say' + (l.c?.length ? ' on' : ''), ariaLabel: '코멘트', title: '코멘트', onclick: () => { talk = talk === l ? null : l; draw(); root.querySelector('.talk input')?.focus(); } }, icon(TALK)));
+    el('button', { className: 'say' + (l.c?.length ? ' on' : ''), ariaLabel: '코멘트', title: '코멘트', onclick: () => { const again = talk === l; leave(); talk = again ? null : l; draw(); root.querySelector('.talk input')?.focus(); } }, icon(TALK)));
   const under = l => {
     const out = [];
     if (l.bad?.length) out.push(el('p', { className: 'chk', textContent: `녹취에 없는 숫자: ${l.bad.join(', ')}` }));
     if (l.other?.length) out.push(el('p', { className: 'chk', textContent: `근거 줄이 아닌 다른 곳에 나온 숫자: ${l.other.join(', ')}` }));
     for (const c of l.c || []) out.push(el('p', { className: 'cm' }, el('span', { textContent: c.x }), el('button', { textContent: '지우기', ariaLabel: `코멘트 지우기: ${c.x}`, onclick: () => { l.c = l.c.filter(x => x !== c); changed(); draw(); } })));
     if (talk === l) {
-      const i = el('input', { type: 'text', placeholder: '코멘트 적기', ariaLabel: '코멘트' }), go = () => { if (i.value.trim()) { l.c = [...(l.c || []), { x: i.value.trim(), at: Date.now() }]; changed(); } talk = null; draw(); };
+      const i = el('input', { type: 'text', value: draft, placeholder: '코멘트 적기', ariaLabel: '코멘트', oninput: () => { draft = i.value; } }), go = () => { leave(); draw(); };
       i.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) go(); }; out.push(el('p', { className: 'talk' }, i, el('button', { className: 'pill blue', textContent: '남기기', onclick: go })));
     }
     if (edit) {
@@ -152,7 +176,7 @@ export function mountDoc(root, doc, opt = {}) {
   const row = (l, cls, mark, ...extra) => el('div', { className: 'li ' + cls }, el('div', { className: 'main' }, mark ? el('i', { textContent: mark }) : null, el('div', { className: 'bd' }, text(l), ...extra)), side(l), ...under(l));
   const card = (cls, title, count, ...kids) => el('section', { className: 'card ' + cls }, title ? el('div', { className: 'ch' }, el('h2', { textContent: title }), count != null ? el('span', { className: 'cnt', textContent: count }) : null) : null, ...kids);
   const pill = (s, onclick, cls = '') => el('button', { className: 'pill ' + cls, textContent: s, onclick });
-  const say = m => { bar.textContent = m; clearTimeout(say.t); say.t = setTimeout(() => { bar.textContent = opt.hint || ''; }, 3000); }, bar = el('p', { className: 'hint', textContent: opt.hint || '' }); bar.setAttribute('role', 'status');
+  const say = m => { bar.textContent = m; clearTimeout(say.t); say.t = setTimeout(() => { bar.textContent = HINT; }, 3000); }, bar = el('p', { className: 'hint', textContent: HINT }); bar.setAttribute('role', 'status');
 
   function draw() {
     const K = L().some(l => l.k), title = of('t')[0], sum = L().find(l => l.lab === '한 줄 요약'), bad = L().reduce((n, l) => n + (l.bad?.length || 0) + (l.other?.length || 0), 0), cms = L().reduce((n, l) => n + (l.c?.length || 0), 0);
@@ -161,10 +185,13 @@ export function mountDoc(root, doc, opt = {}) {
       pill('PDF', () => { if (edit) { edit = false; draw(); } document.documentElement.classList.toggle('no-notes', !notes); print(); }),
       pill('워드', () => { saveBlob(file + '.docx', toDocx(doc, notes)); say('워드 파일로 저장했습니다.'); }),
       pill('텍스트', () => { saveBlob(file + '.txt', new Blob(['\uFEFF' + toText(doc, notes)], { type: 'text/plain' })); say('텍스트 파일로 저장했습니다.'); }),
-      opt.src ? pill('HTML', () => { saveBlob(file + '.html', new Blob([toHtml(doc, file, opt.src)], { type: 'text/html' })); opt.onSaved?.(); say('HTML 파일로 저장했습니다.'); }) : null,
+      opt.src ? pill('다른 이름으로 저장', saveAs) : null,
       pill('복사', async () => { try { await navigator.clipboard.writeText(toText(doc, notes)); say('복사했습니다.'); } catch { say('이 브라우저에서는 복사할 수 없습니다. 텍스트로 저장해 주세요.'); } }),
       opt.again ? pill('다시 만들기', () => { opt.again(); }) : null,
       cms ? el('label', { className: 'inc' }, el('input', { type: 'checkbox', checked: notes, onchange: e => { notes = e.target.checked; } }), '내보낼 때 코멘트 포함') : null);
+    const name = el('input', { type: 'text', value: file, ariaLabel: '파일 이름' }), go = () => { const n = name.value.replace(/\.html?$/i, '').replace(/[\\/:*?"<>|]/g, '_').trim(); if (!n) return name.focus(); saveBlob(n + '.html', page(n)); saved(n, edits); };
+    name.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) go(); };
+    const box = naming ? el('div', { className: 'naming' }, name, el('button', { className: 'pill blue', textContent: '저장', onclick: go }), el('button', { className: 'pill', textContent: '취소', onclick: () => { naming = false; draw(); } })) : null;
     const kids = [];
     if (K) {
       const topics = []; for (const l of of('alps')) l.k === 'a' || !topics.length ? topics.push([l]) : topics.at(-1).push(l);
@@ -180,7 +207,8 @@ export function mountDoc(root, doc, opt = {}) {
           card('', '챙길 일', G.length, ...(G.length ? G.map(l => row(l, 'pt', '▪', el('span', { className: 'meta' }, edit ? el('button', { className: 'st ' + (l.open ? 'wa' : 'of'), textContent: l.open ? '미결' : '할 일', title: '눌러서 바꾸기', onclick: () => { l.open = !l.open; l.mine = true; changed(); draw(); } }) : l.open ? el('span', { className: 'st wa', textContent: '미결' }) : null, el('span', { className: 'st ' + (l.who ? 'bl' : 'of') }, text(l, 'who', '담당 미정')), el('span', { className: 'st ' + (l.due ? 'bl' : 'of') }, text(l, 'due', '기한 미정'))))) : [el('p', { className: 'none', textContent: NONE.g })]), edit && !G.length ? el('p', { className: 'tools' }, el('button', { textContent: '＋ 챙길 일', onclick: () => add(null, blank('g')) })) : null)));
     } else kids.push(card('', null, null, ...L().map(l => row(l, 'raw', ''))));
     root.className = 'doc';
-    root.replaceChildren(el('header', {}, el('span', { className: 'tag', textContent: doc.name || '회의록' }), title ? el('h1', {}, text(title)) : null, acts, bar, doc.left ? el('p', { className: 'chk', textContent: `녹취에서 확인하지 않은 곳이 ${doc.left}개 있을 때 만들었습니다.` }) : null, bad ? el('p', { className: 'chk', textContent: `숫자 ${bad}개를 확인해 주세요.` }) : null), ...kids.filter(Boolean));
+    root.replaceChildren(el('header', {}, el('span', { className: 'tag', textContent: doc.name || '회의록' }), title ? el('h1', {}, text(title)) : null, acts, box, bar, doc.left ? el('p', { className: 'chk', textContent: `녹취에서 확인하지 않은 곳이 ${doc.left}개 있을 때 만들었습니다.` }) : null, bad ? el('p', { className: 'chk', textContent: `숫자 ${bad}개를 확인해 주세요.` }) : null), ...kids.filter(Boolean), unsaved);
   }
   draw();
+  if (opt.alone) addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 }

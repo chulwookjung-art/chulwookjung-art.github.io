@@ -57,7 +57,7 @@ export async function openMp4(file) {
     }
     const rate = RATES[rateIdx], frame = 1024 / rate;
     return {
-      duration: n * frame, rate,
+      duration: n * frame,
       /** t0~t1초를 바로 재생·디코딩할 수 있는 ADTS로. skip = 앞에 덧붙인 예열 프레임의 길이(초) */
       async adts(t0, t1, warm = 0) {
         const i1 = Math.min(n, Math.round(t1 / frame)), want = Math.max(0, Math.round(t0 / frame)), i0 = Math.max(0, want - warm);

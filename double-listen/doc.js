@@ -100,8 +100,11 @@ export function toHtml(doc, file, src) {
   return `<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${xml(doc.lines.find(l => l.k === 't')?.x || file)}</title>\n<style id="doc-css">${src.css}</style></head>\n<body class="docpage"><div id="doc"></div>\n<script type="application/json" id="doc-data">${data}<\/script>\n<script type="module" id="doc-js">${js}\n${src.started ? '' : `{ const D = JSON.parse(document.getElementById('doc-data').textContent); let dirty = false; mountDoc(document.getElementById('doc'), D.doc, { file: D.file, src: { css: document.getElementById('doc-css').textContent, js: document.getElementById('doc-js').textContent, started: true }, onChange: () => { dirty = true; }, onSaved: () => { dirty = false; }, hint: '고친 내용은 HTML로 다시 저장해야 남습니다.' }); addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); }); }`}<\/script></body></html>`;
 }
 
+/** 사람이 손댄 문서인가 (다시 만들 때 물어보려고) */
+export const edited = doc => !!doc.touched || doc.lines.some(l => l.mine || l.c?.length);
+
 /* ---------- 화면 ---------- */
-const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter(k => k != null)); return e; };
+export const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter(k => k != null)); return e; };
 export const saveBlob = (name, blob) => { const u = URL.createObjectURL(blob); el('a', { href: u, download: name }).click(); setTimeout(() => URL.revokeObjectURL(u), 9e3); };
 
 /**
@@ -111,16 +114,19 @@ export const saveBlob = (name, blob) => { const u = URL.createObjectURL(blob); e
 export function mountDoc(root, doc, opt = {}) {
   let edit = false, notes = true, talk = null; const file = opt.file || '회의록';
   const changed = () => opt.onChange?.(), L = () => doc.lines, of = k => L().filter(l => l.k && k.includes(l.k));
-  const kill = l => { const i = L().indexOf(l); let n = 1; if (l.k === 'a') while (L()[i + n] && 'lps'.includes(L()[i + n].k)) n++; if (l.k === 'p') while (L()[i + n]?.k === 's') n++; L().splice(i, n); changed(); draw(); };
-  const add = (after, ...ls) => { L().splice(after == null ? L().length : L().indexOf(after) + 1, 0, ...ls); changed(); draw(); const s = root.querySelectorAll('[contenteditable]'); [...s].find(x => !x.textContent)?.focus(); };
-  const blank = (k, more) => ({ k, x: '', ph: [], refs: [], mine: true, ...more });
+  const kill = l => { const i = L().indexOf(l); let n = 1; if (l.k === 'a') while (L()[i + n] && 'lps'.includes(L()[i + n].k)) n++; if (l.k === 'p') while (L()[i + n]?.k === 's') n++; L().splice(i, n); doc.touched = true; changed(); draw(); };
+  const add = (after, ...ls) => { let i = after == null ? L().length : L().indexOf(after) + 1; if (after?.k === 'p' && ls[0].k === 'p') while (L()[i]?.k === 's') i++; L().splice(i, 0, ...ls); changed(); draw(); const s = root.querySelectorAll('[contenteditable]'); [...s].find(x => !x.textContent)?.focus(); };
+  const blank = (k, more) => ({ k, x: '', ph: [], mine: true, ...more });
+
+  /** 빈 줄을 지운다. 아래 내용이 남아 있는 안건·주요 내용은 지우지 않는다 (앞 안건에 붙어 버리므로) */
+  const tidy = () => { const A = L(), keep = i => { const kids = { a: 'lps', p: 's' }[A[i].k]; for (let j = i + 1; kids && A[j]?.k && kids.includes(A[j].k); j++) if (A[j].x.trim()) return true; return false; }; A.forEach((l, i) => { if (l.k && !l.x.trim() && keep(i)) l.x = l.k === 'a' ? '(안건 제목 없음)' : '(내용 없음)'; }); doc.lines = A.filter(l => !l.k || l.x.trim()); };
 
   /** 고칠 수 있는 글 */
   const text = (l, key = 'x', empty = '') => {
     if (!edit) return key === 'x' && l.k ? el('span', { className: 'tx' }, ...parts(l).flatMap((s, i) => [i ? ' ' : '', el('span', { className: 'ph', textContent: s })])) : el('span', { className: 'tx', textContent: l[key] || empty });
     const e = el('span', { className: 'tx', textContent: l[key] || '' }); e.setAttribute('contenteditable', 'plaintext-only'); if (e.contentEditable !== 'plaintext-only') e.contentEditable = 'true';
     e.setAttribute('role', 'textbox'); e.setAttribute('aria-label', '고치기'); e.dataset.empty = empty || '내용';
-    e.oninput = () => { const v = e.textContent.replace(/\s*\n\s*/g, ' '); if (v === l[key]) return; l[key] = v; if (key === 'x') { l.ph = []; l.bad = []; l.other = []; l.mine = true; } changed(); };
+    e.oninput = () => { const v = e.textContent.replace(/\s*\n\s*/g, ' '); if (v === l[key]) return; l[key] = v; l.mine = true; l.bad = []; l.other = []; if (key === 'x') l.ph = []; changed(); };
     e.onkeydown = ev => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); e.blur(); } };
     return e;
   };
@@ -139,7 +145,7 @@ export function mountDoc(root, doc, opt = {}) {
     }
     if (edit) {
       const T = { a: '안건 지우기' }, more = { p: ['주요 내용', 'p'], l: ['주요 내용', 'p'], s: ['세부', 's'], d: ['결정 사항', 'd'], g: ['챙길 일', 'g'] }[l.k];
-      out.push(el('p', { className: 'tools' }, more ? el('button', { textContent: `＋ ${more[0]}`, onclick: () => add(l, blank(more[1])) }) : null, l.k === 'p' ? el('button', { textContent: '＋ 세부', onclick: () => add(l, blank('s')) }) : null, !l.k ? el('button', { textContent: '＋ 줄', onclick: () => add(l, { x: '', refs: [], mine: true }) }) : null, l.k === 't' || l.k === 'o' ? null : el('button', { textContent: T[l.k] || '지우기', onclick: () => kill(l) })));
+      out.push(el('p', { className: 'tools' }, more ? el('button', { textContent: `＋ ${more[0]}`, onclick: () => add(l, blank(more[1])) }) : null, l.k === 'p' ? el('button', { textContent: '＋ 세부', onclick: () => add(l, blank('s')) }) : null, !l.k ? el('button', { textContent: '＋ 줄', onclick: () => add(l, { x: '', mine: true }) }) : null, l.k === 't' || l.k === 'o' ? null : el('button', { textContent: T[l.k] || '지우기', onclick: () => kill(l) })));
     }
     return out;
   };
@@ -151,20 +157,20 @@ export function mountDoc(root, doc, opt = {}) {
   function draw() {
     const K = L().some(l => l.k), title = of('t')[0], sum = L().find(l => l.lab === '한 줄 요약'), bad = L().reduce((n, l) => n + (l.bad?.length || 0) + (l.other?.length || 0), 0), cms = L().reduce((n, l) => n + (l.c?.length || 0), 0);
     const acts = el('div', { className: 'acts' },
-      pill(edit ? '고치기 끝' : '고치기', () => { edit = !edit; if (!edit) { doc.lines = L().filter(l => !l.k || l.x.trim()); changed(); } draw(); }, 'blue'),
+      pill(edit ? '고치기 끝' : '고치기', () => { edit = !edit; if (!edit) { tidy(); changed(); } draw(); }, 'blue'),
       pill('PDF', () => { if (edit) { edit = false; draw(); } document.documentElement.classList.toggle('no-notes', !notes); print(); }),
       pill('워드', () => { saveBlob(file + '.docx', toDocx(doc, notes)); say('워드 파일로 저장했습니다.'); }),
       pill('텍스트', () => { saveBlob(file + '.txt', new Blob(['\uFEFF' + toText(doc, notes)], { type: 'text/plain' })); say('텍스트 파일로 저장했습니다.'); }),
       opt.src ? pill('HTML', () => { saveBlob(file + '.html', new Blob([toHtml(doc, file, opt.src)], { type: 'text/html' })); opt.onSaved?.(); say('HTML 파일로 저장했습니다.'); }) : null,
       pill('복사', async () => { try { await navigator.clipboard.writeText(toText(doc, notes)); say('복사했습니다.'); } catch { say('이 브라우저에서는 복사할 수 없습니다. 텍스트로 저장해 주세요.'); } }),
-      opt.again ? pill('다시 만들기', () => { if (L().some(l => l.mine || l.c?.length) && !confirm('고친 내용과 코멘트가 사라집니다. 다시 만들까요?')) return; opt.again(); }) : null,
+      opt.again ? pill('다시 만들기', () => { opt.again(); }) : null,
       cms ? el('label', { className: 'inc' }, el('input', { type: 'checkbox', checked: notes, onchange: e => { notes = e.target.checked; } }), '내보낼 때 코멘트 포함') : null);
     const kids = [];
     if (K) {
       const topics = []; for (const l of of('alps')) l.k === 'a' || !topics.length ? topics.push([l]) : topics.at(-1).push(l);
       const O = of('o').filter(l => l !== sum), D = of('d'), G = of('g'), kpi = (n, s, c) => el('div', { className: 'kpi ' + c }, el('b', { textContent: n }), el('span', { textContent: s }));
       kids.push(
-        el('div', { className: 'kpis' }, kpi(topics.length, '안건', 'bl'), kpi(D.length, '결정', 'ok'), kpi(G.filter(g => !g.open).length, '챙길 일', 'nt'), kpi(G.filter(g => g.open).length, '미결', 'wa')),
+        el('div', { className: 'kpis' }, kpi(topics.length, '안건', 'bl'), kpi(D.length, '결정', 'ok'), kpi(G.filter(g => !g.open).length, '챙길 일', ''), kpi(G.filter(g => g.open).length, '미결', 'wa')),
         sum ? card('ins', '한 줄 요약', null, row(sum, 'big', '')) : null,
         card('', '회의 개요', null, ...O.map(l => el('div', { className: 'ov' }, el('span', { className: 'lab', textContent: l.lab }), row(l, '', '')))),
         ...topics.map((t, i) => card('topic', null, null, ...t.map(l => l.k === 'a' ? row(l, 'hl', String(i + 1)) : l.k === 'l' ? row(l, 'lead', '') : l.k === 'p' ? row(l, 'pt', '▪') : row(l, 'sb', '└')))),
@@ -172,9 +178,9 @@ export function mountDoc(root, doc, opt = {}) {
         el('div', { className: 'two' },
           card('', '결정 사항', D.length, ...(D.length ? D.map(l => row(l, 'pt', '✓')) : [el('p', { className: 'none', textContent: NONE.d })]), edit && !D.length ? el('p', { className: 'tools' }, el('button', { textContent: '＋ 결정 사항', onclick: () => add(null, blank('d')) })) : null),
           card('', '챙길 일', G.length, ...(G.length ? G.map(l => row(l, 'pt', '▪', el('span', { className: 'meta' }, edit ? el('button', { className: 'st ' + (l.open ? 'wa' : 'of'), textContent: l.open ? '미결' : '할 일', title: '눌러서 바꾸기', onclick: () => { l.open = !l.open; l.mine = true; changed(); draw(); } }) : l.open ? el('span', { className: 'st wa', textContent: '미결' }) : null, el('span', { className: 'st ' + (l.who ? 'bl' : 'of') }, text(l, 'who', '담당 미정')), el('span', { className: 'st ' + (l.due ? 'bl' : 'of') }, text(l, 'due', '기한 미정'))))) : [el('p', { className: 'none', textContent: NONE.g })]), edit && !G.length ? el('p', { className: 'tools' }, el('button', { textContent: '＋ 챙길 일', onclick: () => add(null, blank('g')) })) : null)));
-    } else kids.push(card('free', null, null, ...L().map(l => row(l, 'raw', ''))));
-    root.className = 'doc' + (edit ? ' editing' : '');
-    root.replaceChildren(el('header', {}, el('span', { className: 'tag', textContent: doc.name || '회의록' }), title ? el('h1', {}, text(title)) : null, acts, bar, doc.left ? el('p', { className: 'chk np', textContent: `녹취에서 확인하지 않은 곳이 ${doc.left}개 있을 때 만들었습니다.` }) : null, bad ? el('p', { className: 'chk np', textContent: `숫자 ${bad}개를 확인해 주세요.` }) : null), ...kids.filter(Boolean));
+    } else kids.push(card('', null, null, ...L().map(l => row(l, 'raw', ''))));
+    root.className = 'doc';
+    root.replaceChildren(el('header', {}, el('span', { className: 'tag', textContent: doc.name || '회의록' }), title ? el('h1', {}, text(title)) : null, acts, bar, doc.left ? el('p', { className: 'chk', textContent: `녹취에서 확인하지 않은 곳이 ${doc.left}개 있을 때 만들었습니다.` }) : null, bad ? el('p', { className: 'chk', textContent: `숫자 ${bad}개를 확인해 주세요.` }) : null), ...kids.filter(Boolean));
   }
-  draw(); return { draw };
+  draw();
 }

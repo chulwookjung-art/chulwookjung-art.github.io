@@ -47,7 +47,8 @@ export async function planParts(src) {
 export async function encodePart(src, a, b, onProgress = () => {}) {
   if (!src.pcm) return src.raw(a, b);
   const w = new Worker('enc-worker.js');
-  const wait = () => new Promise((ok, no) => { w.onmessage = e => ok(e.data); w.onerror = () => no(new Error('소리를 압축하지 못했습니다.')); });
+  const broken = new Promise((_, no) => { w.onerror = () => no(new Error('소리를 압축하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.')); }); broken.catch(() => {});
+  const wait = () => Promise.race([broken, new Promise(ok => { w.onmessage = e => ok(e.data); })]);
   try {
     w.postMessage({ cmd: 'start' });
     for (let t = a; t < b - .01; t += BLOCK) {

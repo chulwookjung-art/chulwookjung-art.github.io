@@ -13,10 +13,10 @@ export function dateFromName(name) {
   return `20${m[1]}년 ${mo}월 ${d}일 ${'일월화수목금토'[t.getDay()]}요일 ${m[4]}:${m[5]}`;
 }
 
-const NEG = /(^|\s)(안|못)(\s|$)|없|않|아니|말고|불가|미정/;
+const NEG = /(^|\s)못|(^|\s)안(?=\s|$|[되돼된될됩됐하해한할합했가나오와맞좋])|없|않|아니|말고|불가|미정/;
 const WHEN = /[월일년]($|\s|에|까|부|은|이|을)|요일|오늘|내일|모레|어제|다음\s*주|이번\s*주|상반기|하반기|분기/;
 const TITLE = /회장|사장|부회장|전무|상무|이사|본부장|부장|차장|과장|팀장|그룹장|실장|소장|대표|프로님|교수|박사/;
-const NUM = /\d|(^|\s)(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|백|천|만|억|조)(\s|개|명|번|달|시|주|기|호)|[십백천만억]\s?(원|불|달러|개|명|톤)/;
+const NUM = /\d|(^|\s)(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|백|천|만|억|조)(\s|개|명|번|달|시|주|기|호)|[십백천만억]\s?(원|불|달러|개|명|톤)|[일이삼사오육칠팔구수][십백천만억]|[십백천]만|[백천만]억|스무|스물|서른|마흔|쉰|예순|일흔|여든|아흔/;
 /** 틀리면 위험한 곳(숫자·이름·날짜·부정어·영어)인가 */
 export function isMust(t, terms = []) {
   const both = [t.x || '', t.alt || ''];
@@ -46,10 +46,12 @@ export function numbersIn(s) {
 export function checkNumbers(lines, rows, given = '') {
   const all = numbersIn(rows.map(r => r.x).join('\n')), ok = numbersIn(given);
   return lines.map(l => {
-    const body = l.x.replace(/^\s*(\d+[.)]|[①-⑳])\s+/, '').replace(/(\d{1,2})\.\s?(\d{1,2})(?=일|\(|까지|\s?~)/g, '$1월 $2'), cited = numbersIn(l.refs.map(i => rows[i]?.x || '').join('\n')), bad = [], other = [];
-    for (const raw of body.match(/\d[\d,]*(?:\.\d+)?/g) || []) {
-      const n = String(parseFloat(raw.replace(/,/g, '')));
-      if (cited.has(n) || ok.has(n)) continue; (all.has(n) ? other : bad).push(raw);
+    const text = `${l.x.replace(/^\s*(\d+[.)]|[①-⑳])\s+/, '')} ${l.due || ''}`, cited = numbersIn(l.refs.map(i => rows[i]?.x || '').join('\n')), bad = [], other = [];
+    const known = n => cited.has(n) || ok.has(n), val = s => String(parseFloat(s.replace(/,/g, '')));
+    for (const m of text.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+      if (known(val(m[0]))) continue;
+      const day = m[0].match(/^(\d{1,2})\.(\d{1,2})$/), date = day && +day[1] <= 12 && +day[2] <= 31 && !all.has(val(m[0])) && /^\s?(일|\(|까지|~)/.test(text.slice(m.index + m[0].length));
+      for (const raw of date ? day.slice(1) : [m[0]]) if (!known(val(raw))) (all.has(val(raw)) ? other : bad).push(raw); // 2.15일 = 2월 15일
     }
     return { ...l, bad, other };
   });
@@ -63,6 +65,8 @@ export function readBackup(text) {
 }
 
 export const BASE = '회의록';
+/** 용어집으로 읽으면 안 되는 글(깨진 백업, 녹취, HTML)인가 */
+export const notGlossary = s => /^\uFEFF?\s*[{[<]/.test(s) || (s.match(/^\[\d+:\d+/gm) || []).length > 1;
 /** 받아쓴 그대로의 원본 글. 나중에 고쳐도 바뀌지 않는다 */
 export const rawText = (r, when) => [`[녹취 원본] ${r.name}`, `녹음한 때: ${when || '모름'}`, `길이: ${clock(r.duration)}`, '※ AI가 처음 받아쓴 그대로이며, 확인하거나 고친 내용은 들어 있지 않습니다.', '',
   ...r.parts.flatMap((p, i) => p.raw ? [...(r.parts.length > 1 && i && p.group !== 'all' ? [`--- ${clock(p.a)}부터는 화자 번호가 앞부분과 다를 수 있습니다 ---`] : []), ...p.raw.map(l => `[${clock(Math.min(p.a + l.t, p.b))}] 화자${l.s}: ${l.x}`)] : [`[${clock(p.a)}~${clock(p.b)}] (변환하지 못한 구간)`])].join('\n') + '\n';

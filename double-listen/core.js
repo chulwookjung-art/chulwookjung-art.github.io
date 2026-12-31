@@ -1,7 +1,8 @@
 // 화면과 무관한 순수 로직: 결과 해석, 두 결과 비교, 용어집 교정. test/core.test.mjs에서 시험한다.
 
 const FILLER = new Set('어 음 네 예 아 응 그 뭐 이제 인제 이게 좀 조금 막 에 에이 참 저 자 고 하 허 어허 어어 흠 um uh mhm yeah yep oh okay ok hmm uh-huh 웃음'.split(' '));
-export const norm = s => s.toLowerCase().replace(/[^0-9a-z가-힣%$&]/g, '');
+// 숫자 사이의 소수점은 남긴다 (3.7과 37은 다른 값)
+export const norm = s => s.toLowerCase().replace(/(?<!\d)\.|\.(?!\d)/g, '').replace(/[^0-9a-z가-힣%$&.]/g, '');
 
 const COUNT = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10 };
 // 뜻이 같은 표기를 하나로: 한 시간=1시간, 조사·말투 차이. 비교에만 쓰고 글은 바꾸지 않는다.
@@ -53,11 +54,12 @@ export function mergeLines(lines, max = 220) {
   return out.map(({ t, s, x }) => ({ t, s, x }));
 }
 
-/** Myers 비교. 같은 글자 구간을 [a, b, 길이]로 돌려준다. */
-export function matchRuns(a, b) {
+/** Myers 비교. 같은 글자 구간을 [a, b, 길이]로 돌려준다. 너무 다르면(메모리가 차이의 제곱으로 는다) null. */
+export function matchRuns(a, b, limit = 4000) {
   const n = a.length, m = b.length, max = n + m, v = new Int32Array(2 * max + 2), trace = [];
   let d = 0;
   outer: for (; d <= max; d++) {
+    if (d > limit) return null;
     trace.push(v.slice(max - d, max + d + 1));
     for (let k = -d; k <= d; k += 2) {
       let x = k === -d || (k !== d && v[max + k - 1] < v[max + k + 1]) ? v[max + k + 1] : v[max + k - 1] + 1;
@@ -94,12 +96,13 @@ const wordsOf = lines => {
 
 /**
  * 첫 번째 결과를 바탕으로, 두 번째 결과와 다른 곳을 표시한다.
- * 줄마다 toks: 문자열(같은 곳) 또는 {k:'diff', x:첫 결과, alt:둘째 결과}
+ * 두 결과가 너무 다르면 null. 줄마다 toks: 문자열(같은 곳) 또는 {k:'diff', x:첫 결과, alt:둘째 결과}
  */
 export function compare(linesA, linesB) {
   const A = wordsOf(linesA), B = wordsOf(linesB);
   // 1~2글자만 우연히 맞은 구간은 '같은 곳'으로 보지 않는다
-  const runs = matchRuns(A.chars, B.chars).filter(r => r[2] >= 3 || A.chars.length < 12);
+  const found = matchRuns(A.chars, B.chars); if (!found) return null;
+  const runs = found.filter(r => r[2] >= 3 || A.chars.length < 12);
   runs.push([A.chars.length, B.chars.length, 0]);
   const hunks = [];
   let pa = 0, pb = 0;
@@ -203,16 +206,23 @@ export function parseGlossary(text) {
 export const formatGlossary = ({ terms, rules }) => ['표기\t들리는 말', ...terms.map(x => `${x.term}\t${x.sound}`), '', '잘못 들린 말\t바른 표기\t문맥어', ...rules.map(x => `${x.wrong}\t${x.right}\t${x.ctx.join(',')}`)].join('\n') + '\n';
 
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// 한 글자 규칙은 낱말이 거기서 끝나거나 조사가 붙을 때만 쓴다 ('구매'의 '구'를 고치지 않게)
+const JOSA = /^(?![가-힣])|^(은|는|이|가|을|를|의|에|도|만|로|와|과|하고|에서|까지|부터)(?![가-힣])/;
+// 사전마다 찾는 식을 한 번만 만든다 (줄마다 다시 만들지 않게)
+const built = new WeakMap();
+const finder = rules => {
+  if (!built.has(rules)) { const byWord = new Map(rules.map(r => [r.wrong, r])); built.set(rules, { byWord, re: new RegExp('(?<![가-힣A-Za-z])(' + [...byWord.keys()].sort((a, b) => b.length - a.length).map(esc).join('|') + ')(?![A-Za-z])', 'g') }); }
+  return built.get(rules);
+};
 /** 오인식 사전으로 고칠 자리들: [{i, len, right}] */
 export function findRules(text, rules) {
   if (!rules.length) return [];
-  const byWord = new Map(rules.map(r => [r.wrong, r]));
-  const re = new RegExp('(?<![가-힣A-Za-z])(' + [...byWord.keys()].sort((a, b) => b.length - a.length).map(esc).join('|') + ')(?![A-Za-z])', 'g');
+  const { byWord, re } = finder(rules);
   const hits = [];
   for (const m of text.matchAll(re)) {
     const r = byWord.get(m[1]), end = m.index + m[1].length;
     const near = text.slice(Math.max(0, m.index - 60), m.index) + ' ' + text.slice(end, end + 60);
-    if (!r.ctx.length || r.ctx.some(c => near.includes(c))) hits.push({ i: m.index, len: m[1].length, right: r.right });
+    if ((m[1].length > 1 || JOSA.test(text.slice(end))) && (!r.ctx.length || r.ctx.some(c => near.includes(c)))) hits.push({ i: m.index, len: m[1].length, right: r.right });
   }
   return hits;
 }
@@ -220,8 +230,7 @@ const applyHits = (s, hits) => hits.reduceRight((t, h) => t.slice(0, h.i) + h.ri
 
 /** 고칠 자리를 줄에 반영한다. 원문은 from에 남긴다. 결과가 갈린 곳은 양쪽 후보에 모두 적용한다. */
 export function applyRules(lines, rules) {
-  const flat = l => l.toks.map(t => typeof t === 'string' ? t : t.x).join('');
-  const all = lines.map(flat);
+  const all = lines.map(l => plain(l.toks));
   return lines.map((l, li) => {
     const before = (all[li - 1] || '').slice(-60) + ' ', after = ' ' + (all[li + 1] || '').slice(0, 60);
     const full = before + all[li] + after, hits = findRules(full, rules);
@@ -258,11 +267,11 @@ export function applyPatches(lines, patches, terms) {
   for (const p of patches) {
     const { quote = '', wrong = '', right = '' } = p || {};
     if (!known.has(right) || norm(wrong).length < 2 || norm(wrong) === norm(right) || known.get(right).includes(norm(wrong)) || digits(wrong) !== digits(right)) continue;
-    const q = quote.includes(wrong) ? quote : null; if (!q) continue;
+    if (!quote.includes(wrong)) continue;
     search: for (const l of out) for (let i = 0; i < l.toks.length; i++) {
       const s = l.toks[i]; if (typeof s !== 'string') continue;
-      const at = s.indexOf(q); if (at < 0) continue;
-      const a = at + q.indexOf(wrong), rest = [s.slice(0, a), { k: 'fix', ai: true, x: right, from: wrong }, s.slice(a + wrong.length)].filter(Boolean);
+      const at = s.indexOf(quote); if (at < 0) continue;
+      const a = at + quote.indexOf(wrong), rest = [s.slice(0, a), { k: 'fix', x: right, from: wrong }, s.slice(a + wrong.length)].filter(Boolean);
       l.toks.splice(i, 1, ...rest); n++; break search;
     }
   }
@@ -277,5 +286,8 @@ export function gaps(linesA, linesB, dur) {
   return warn;
 }
 
-export const lineText = l => l.toks.map(t => typeof t === 'string' ? t : t.k === 'diff' && !t.ok ? (t.x ? `${t.x}(?)` : '') : t.x).join('').replace(/\s+/g, ' ').trim();
+/** 표시를 뺀 글 그대로 */
+export const plain = toks => toks.map(t => typeof t === 'string' ? t : t.x).join('');
+/** 확인하지 않은 곳은 낱말 뒤에 (?), 한 번만 들린 말은 [말?] */
+export const lineText = l => l.toks.map(t => typeof t === 'string' ? t : t.k === 'diff' && !t.ok ? (t.x ? `${t.x}(?)` : t.alt ? `[${t.alt}?]` : '') : t.x).join('').replace(/\s+/g, ' ').trim();
 export const clock = s => { s = Math.floor(s); const h = Math.floor(s / 3600), p = n => String(n).padStart(2, '0'); return (h ? h + ':' : '') + p(Math.floor(s / 60) % 60) + ':' + p(s % 60); };

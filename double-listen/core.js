@@ -22,7 +22,8 @@ function trivial(x, alt, near) {
 /** "[mm:ss] 화자1: 내용" 줄들을 [{t, s, x}]로. 형식을 벗어난 줄은 앞 줄에 붙인다. */
 export function parseTranscript(text) {
   const out = [];
-  for (const raw of text.split('\n')) {
+  // AI가 줄바꿈 없이 이어 쓸 때가 있어, 줄 가운데의 시각 표시에서도 나눈다
+  for (const raw of text.replace(/[ \t]*(\**\[(?:\d+:)?\d+:\d\d(?:\.\d+)?\]\**\s*\**화자\s*\d+)/g, '\n$1').split('\n')) {
     const line = raw.replace(/\*\*/g, '').trim();
     if (!line || /^```/.test(line)) continue;
     const m = line.match(/^\[(?:(\d+):)?(\d+):(\d+)(?:\.\d+)?\]\s*(?:화자\s*(\d+)\s*[:：])?\s*(.*)$/);

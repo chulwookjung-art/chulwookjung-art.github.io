@@ -1,17 +1,19 @@
 // 처리 과정·비용·정보 보호 안내. 숫자와 약관 내용이 바뀌면 이 파일만 고친다.
 import { el } from './doc.js';
-import { flashUp } from './gemini.js';
+import { flashUp, WAYS } from './gemini.js';
 
-/** 1시간 녹음의 대략적인 비용(원). 듣기·회의록·고르기는 26분 녹음으로 잰 값(2026-12)을 늘린 것, 나머지는 어림. Flash 값은 2026년 요금이며 2027년부터 두 배 */
-const LISTEN = 215, LISTEN_PRO = 620, WON = { names: 20, minutes: 50, pick: 120, form: 50, korean: 80 };
-export function perHour({ pro, twice, only, easy, form, tr }, when) {
-  const k = flashUp(when), w = (pro ? LISTEN_PRO : LISTEN * k) * (twice ? 2 : 1) + k * (WON.names + (only ? 0 : WON.minutes + (twice && easy ? WON.pick : 0) + (form ? WON.form : 0) + (tr ? WON.korean : 0)));
+/** 1시간 녹음의 대략적인 비용(원). 26분 녹음으로 잰 값(2026-12)을 늘린 것, form·korean은 어림. Flash 값은 2026년 요금이며 2027년부터 두 배 */
+const HEAR = { flash: 228, lite: 100, pro: 620 }, WON = { names: 20, minutes: 50, pick: 120, form: 50, korean: 80 };
+const kind = m => m.includes('pro') ? 'pro' : m.includes('lite') ? 'lite' : 'flash';
+export function perHour({ way = 'mix', only, easy, form, tr }, when) {
+  const k = flashUp(when), by = WAYS[way].by, w = by.reduce((n, m) => n + HEAR[kind(m)] * (kind(m) === 'flash' ? k : 1), 0) + k * (WON.names + (only ? 0 : WON.minutes + (by.length > 1 && easy ? WON.pick : 0) + (form ? WON.form : 0) + (tr ? WON.korean : 0)));
   return Math.round(w / 10) * 10;
 }
+/** 영업일마다 1시간씩 1년 쓸 때(주말·공휴일을 빼면 한 해 약 250일). 앞으로 낼 돈이므로 2027년 요금부터 적용한다 */
+const DAYS = 250;
+export const perYear = (o, when = new Date()) => DAYS * perHour(o, new Date(Math.max(when, new Date(2027, 0, 1))));
+export const yearly = (o, when = new Date()) => `영업일마다 1시간 사용 시 1년 약 ${Math.round(perYear(o, when) / 1e4)}만 원${flashUp(when) > 1 ? '' : ' (2027년 요금 기준)'}`;
 const plus = n => `+${n * flashUp()}원`;
-/** 매일 1시간씩 1년 쓸 때. 앞으로 낼 돈이므로 2027년 요금부터 적용한다 */
-export const perYear = (o, when = new Date()) => 365 * perHour(o, new Date(Math.max(when, new Date(2027, 0, 1))));
-export const yearly = (o, when = new Date()) => `매일 1시간 사용 시 1년 약 ${Math.round(perYear(o, when) / 1e4)}만 원${flashUp(when) > 1 ? '' : ' (2027년 요금 기준)'}`;
 export const won = n => `약 ${n.toLocaleString()}원`;
 
 const step = (who, cls, title, text, out) => el('li', { className: cls }, el('b', { className: 'who', textContent: who }), el('div', {}, el('strong', { textContent: title }), el('p', { textContent: text }), el('small', { className: out ? 'out' : 'in', textContent: out || '휴대폰 안에서만 처리' })));
@@ -19,13 +21,13 @@ const flow = (...kids) => el('ol', { className: 'flow' }, ...kids);
 const row = (a, b) => el('tr', {}, el('td', { textContent: a }), el('td', { textContent: b }));
 
 export function about(D, cfg, at) {
-  const base = { pro: cfg.model.includes('pro'), twice: cfg.twice }, all = perHour(base), only = perHour({ ...base, only: true });
+  const base = { way: cfg.way }, all = perHour(base), only = perHour({ ...base, only: true });
   const nav = el('p', { className: 'jump' }, ...[['처리 과정', 'a-flow'], ['비용', 'a-cost'], ['정보 보호', 'a-safe']].map(([t, id]) => el('button', { className: 'link', textContent: t, onclick: () => D.querySelector('#' + id).scrollIntoView({ block: 'start' }) })));
   D.replaceChildren(el('h2', { textContent: '어떻게 처리되나요?' }), nav,
     el('h3', { id: 'a-flow', textContent: '1. 녹취록 만들기 (공통)' }),
     flow(step('휴대폰', 'me', '녹음하기', '휴대폰에 있는 녹음 앱으로 녹음하고, 공유로 이 앱에 보냅니다.'),
       step('이 앱', 'app', '작게 줄이고 나누기', '보내기 좋게 압축하고, 25분이 넘으면 조용한 곳에서 나눕니다.'),
-      step('제미나이', 'gem', cfg.twice ? '두 번 받아쓰기' : '한 번 받아쓰기', cfg.twice ? '같은 녹음을 따로따로 두 번 듣고 글로 옮깁니다.' : '녹음을 듣고 글로 옮깁니다. 지금은 두 번 듣기가 꺼져 있습니다.', '녹음이 구글로 전송됨'),
+      step('제미나이', 'gem', cfg.twice ? '두 번 받아쓰기' : '한 번 받아쓰기', cfg.twice ? '같은 녹음을 두 모델이 따로 듣고 글로 옮깁니다. 서로 다르게 들은 곳이 틀리기 쉬운 곳입니다.' : '녹음을 듣고 글로 옮깁니다. 지금은 두 번 듣기가 꺼져 있습니다.', '녹음이 구글로 전송됨'),
       cfg.twice ? step('이 앱', 'app', '두 결과 비교하기', '서로 다른 곳을 노랗게 표시하고, 용어집의 자주 틀리는 말을 고칩니다.') : null,
       step('제미나이', 'gem', '이름 고치기', '기본 용어집, 내가 더한 용어, 참석자 이름을 보고 잘못 적힌 이름을 찾습니다. 헷갈리는 이름은 바꾸지 않고 물어봅니다.', '녹취 글과 용어 목록이 구글로 전송됨')),
     el('h3', { textContent: '2. 회의록 만들기 (고른 방법에 따라)' }),
@@ -35,9 +37,10 @@ export function about(D, cfg, at) {
     el('h3', { textContent: '3. 확인하기' }),
     flow(step('나', 'me', '노란 곳 듣고 고르기', '누르면 앞뒤 5초가 재생되고, 둘 중에 고르거나 직접 적습니다. 가벼운 회의는 AI에게 맡기고 건너뛸 수 있습니다.')),
     el('h3', { id: 'a-cost', textContent: '비용 (1시간 녹음 기준)' }),
-    el('p', { className: 'hint', textContent: `지금 설정: ${cfg.model.includes('pro') ? 'Pro' : 'Flash'} · ${cfg.twice ? '두 번' : '한 번'} 듣기. 제미나이 요금이며 말의 양에 따라 달라집니다.${flashUp() > 1 ? '' : ' 2027년 1월 1일부터 구글 요금이 두 배가 됩니다.'}` }),
-    el('table', {}, row('간편하게', `${won(all)}. ${yearly(base)}`), row('구독으로 아끼기 (이 앱이 들을 때)', `${won(only)}. ${yearly({ ...base, only: true })}`), row('구독으로 아끼기 (변환된 글로 할 때)', '0원'), row('다르게 들린 부분을 AI가 고르면', cfg.twice ? plus(WON.pick) : '두 번 들을 때만 가능'), row('다른 양식을 하나 더 만들면', plus(WON.form)), row('영어 번역을 붙이면 (모두 영어일 때)', plus(WON.korean)),
-      row(cfg.twice ? '한 번만 들으면' : '두 번 들으면', `회의록까지 ${won(perHour({ ...base, twice: !cfg.twice }))}`), row(base.pro ? 'Flash로 바꾸면' : 'Pro로 바꾸면', `회의록까지 ${won(perHour({ ...base, pro: !base.pro }))}`)),
+    el('p', { className: 'hint', textContent: `듣는 방법: ${WAYS[cfg.way].name}. 구독료가 아니라 제미나이 API를 쓴 만큼 내는 돈이며, 말의 양에 따라 달라집니다.${flashUp() > 1 ? '' : ' 지금은 출시 할인 기간이라, 2027년 1월 1일부터 Flash 모델의 사용료가 두 배가 됩니다.'}` }),
+    el('table', {}, row('간편하게', `${won(all)}. ${yearly(base)}`), row('구독으로 아끼기 (이 앱이 들을 때)', `${won(only)}. ${yearly({ ...base, only: true })}`), row('구독으로 아끼기 (변환된 글로 할 때)', '0원'), row('다르게 들린 부분을 AI가 고르면', cfg.twice ? plus(WON.pick) : '두 번 들을 때만 가능'), row('다른 양식을 하나 더 만들면', plus(WON.form)), row('영어 번역을 붙이면 (모두 영어일 때)', plus(WON.korean))),
+    el('h3', { textContent: '듣는 방법별 비용' }), el('p', { className: 'hint', textContent: '설정에서 바꿀 수 있습니다. 회의록까지 만들 때의 금액입니다.' }),
+    el('table', {}, ...Object.entries(WAYS).map(([v, w]) => row(w.name, `${won(perHour({ way: v }))}. ${yearly({ way: v })}`))),
     el('p', { className: 'hint', textContent: '실제로 든 금액은 녹취 화면의 이름 아래에 나옵니다.' }),
     el('h3', { id: 'a-sub', textContent: '구독 중인 AI별 1시간 비용' }), el('p', { className: 'hint', textContent: '구독료 말고 더 드는 돈입니다. 정리는 세 곳 모두 구독 안에서 되므로, 누가 녹음을 듣느냐에 따라 달라집니다.' }),
     el('table', {}, el('tr', {}, el('th', { textContent: '구독' }), el('th', { textContent: '0원으로 하려면' }), el('th', { textContent: '이 앱이 들으면' })), ...[['클로드 (월 약 3만 원)', '녹음 앱에서 변환한 글을 넣기. 클로드는 녹음을 듣지 못함', won(only)], ['ChatGPT (월 약 2만 9천 원)', '변환한 글을 넣거나, ChatGPT에 녹음을 올려 받아쓰기', won(only)], ['제미나이 (월 약 2만 9천 원)', '변환한 글을 넣거나, 제미나이 앱에 녹음을 올려 받아쓰기 (3시간까지로 알려짐)', won(only)]].map(r => el('tr', {}, ...r.map(x => el('td', { textContent: x }))))),
@@ -56,7 +59,7 @@ export function about(D, cfg, at) {
 
 /** 제미나이 API 키 만드는 법. 구글 화면의 이름이 바뀌면 여기만 고친다 */
 export function keyGuide(D) {
-  const st = (n, title, ...body) => el('li', {}, el('b', { className: 'who', textContent: n }), el('div', {}, el('strong', { textContent: title }), ...body.map(x => typeof x === 'string' ? el('p', { textContent: x }) : x))), hour = perHour({ twice: true });
+  const st = (n, title, ...body) => el('li', {}, el('b', { className: 'who', textContent: n }), el('div', {}, el('strong', { textContent: title }), ...body.map(x => typeof x === 'string' ? el('p', { textContent: x }) : x))), hour = perHour({});
   D.replaceChildren(el('h2', { textContent: '제미나이 API 키 만드는 방법' }), el('p', { className: 'hint', textContent: 'API 키는 이 앱이 내 구글 계정으로 제미나이를 쓰게 해 주는 비밀번호 같은 것입니다. 처음 한 번만 만들면 되고, 5분쯤 걸립니다.' }),
     el('ol', { className: 'flow keys' },
       st('1', '구글 AI Studio 열기', '아래 링크를 열고 구글 계정으로 로그인합니다. 처음이면 약관에 동의합니다.', el('p', {}, el('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener', textContent: 'AI Studio의 API 키 화면 열기' }))),

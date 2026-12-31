@@ -1,5 +1,5 @@
 // 녹취와 압축한 소리는 이 기기의 브라우저 안에만 저장한다.
-import { FLASH } from './gemini.js';
+import { WAYS } from './gemini.js';
 const open = () => new Promise((ok, no) => { const r = indexedDB.open('double-listen', 1); r.onupgradeneeded = () => { r.result.createObjectStore('rec', { keyPath: 'id' }); r.result.createObjectStore('audio'); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 let db;
 const run = async (stores, mode, fn) => { db ||= await open(); return new Promise((ok, no) => { const tx = db.transaction(stores, mode), r = fn(tx); tx.oncomplete = () => ok(r?.result); tx.onerror = tx.onabort = () => no(tx.error || new Error('저장 공간이 부족합니다.')); }); };
@@ -23,4 +23,5 @@ export const settings = {
   extra: g => ({ terms: g.terms.filter(x => !same(x, base.terms, 'term')), rules: g.rules.filter(x => !same(x, base.rules, 'wrong')) }),
   baseSize: () => base.terms.length,
   /** 이 기기에 저장된 값 그대로. 저장할 때는 늘 이것에 더한다 */
-  own: () => ({ key: '', model: FLASH, twice: true, terms: [], rules: [], forms: [], last: {}, autosave: true, useBase: true, mode: '', ...J('dl', {}) }), set: p => localStorage.setItem('dl', JSON.stringify({ ...J('dl', {}), ...p })) };
+  own: () => { const s = { key: '', terms: [], rules: [], forms: [], last: {}, autosave: true, useBase: true, mode: '', ...J('dl', {}) }; const way = WAYS[s.way] ? s.way : s.model?.includes('pro') ? 'pro' : s.twice === false ? 'once' : 'mix', by = WAYS[way].by; return { ...s, way, model: by[0], second: by[1], twice: by.length > 1 }; }, // 예전 설정(모델, 두 번 듣기)도 읽는다
+  set: p => localStorage.setItem('dl', JSON.stringify({ ...J('dl', {}), ...p })) };

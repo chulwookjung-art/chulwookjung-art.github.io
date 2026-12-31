@@ -1,7 +1,7 @@
 import { plain, parseTranscript, mergeLines, compare, parseGlossary, formatGlossary, applyRules, applyPatches, gaps, pickVoices, lineText, bothText, splits, groupOf, setSide, choose, unchoose, whenSaid, lesson, clock, norm } from './core.js';
 import { openAudio, planParts, encodePart, cutMp3 } from './audio.js';
 import { hasForms, parseForms, dateFromName, isMust, isEnglish, numbered, checkNumbers, makeBackup, readBackup, BASE, rawText, claudeText, notGlossary, decodeText, readTranscript } from './notes.js';
-import { listen, suggestNames, checkKey, costWon, fillForm, minutes, askAbout, translate, decide, chatPrompt, chatListen, readAnswer, b64, MODELS } from './gemini.js';
+import { listen, suggestNames, checkKey, costWon, fillForm, minutes, askAbout, translate, decide, chatPrompt, chatListen, readAnswer, b64, WAYS } from './gemini.js';
 import { el, mountDoc, minutesLines, toText, toHtml, fontCss, saveBlob, edited } from './doc.js';
 import { about, keyGuide, perHour, yearly, won } from './about.js';
 import * as db from './store.js';
@@ -26,7 +26,7 @@ let all = [];
 /** 첫 화면: 쓰는 방법 둘 중 하나를 고르면 그 방법에 필요한 것만 보인다 */
 function mode(pick) {
   if (pick != null) db.settings.set({ mode: pick });
-  const s = db.settings.get(), m = s.mode, p = { pro: s.model.includes('pro'), twice: s.twice }, save = m === 'save';
+  const s = db.settings.get(), m = s.mode, p = { way: s.way }, save = m === 'save';
   $('choose').hidden = !!m; $('begin').hidden = !m; $('intro').open = !m; $('won-easy').textContent = `1시간에 ${won(perHour(p))}`; $('year-easy').textContent = yearly(p); $('year-save').textContent = `이 앱이 녹음을 듣게 하면 1시간에 ${won(perHour({ ...p, only: true }))}`;
   $('mode-name').textContent = save ? '구독으로 아끼기' : '간편하게'; $('save-ways').hidden = !save; $('begin').classList.toggle('save', save); $('setup').hidden = save || !!s.key;
   $('pick-name').textContent = save ? '이 앱이 녹음을 듣게 할게요' : '녹음 고르기';
@@ -63,7 +63,7 @@ function options(name) {
     const end = v => { D.onclose = null; D.close(); done(v); };
     const go = only => { const v = { form: form.value, tr: tr.checked }; if (!only) db.settings.set({ last: v }); end({ ...v, only, easy: easy.checked, people: people.value.split(/[,/]/).map(x => x.trim()).filter(Boolean), topic: topic.value.trim() }); };
     const save = s.mode === 'save', begin = choice('변환 시작', '', () => go(save), 'main');
-    const price = () => { begin.lastChild.textContent = `${save ? '녹취록까지 만듭니다. 회의록은 그다음에 내 AI로 만듭니다' : '회의록까지 자동으로 만듭니다'} · 1시간에 ${won(perHour({ pro: s.model.includes('pro'), twice: s.twice, only: save, easy: easy.checked, form: form.value, tr: tr.checked }))}`; }; // 고른 대로 비용을 바로 보여 준다
+    const price = () => { begin.lastChild.textContent = `${save ? '녹취록까지 만듭니다. 회의록은 그다음에 내 AI로 만듭니다' : '회의록까지 자동으로 만듭니다'} · 1시간에 ${won(perHour({ way: s.way, only: save, easy: easy.checked, form: form.value, tr: tr.checked }))}`; }; // 고른 대로 비용을 바로 보여 준다
     price(); form.onchange = tr.onchange = easy.onchange = price;
     const hint = textContent => el('p', { className: 'hint', textContent });
     openSheet(el('h2', { textContent: '변환 전에' }), hint(name),
@@ -88,7 +88,7 @@ async function start(file) {
     let src = await openAudio(file);
     if (!(src.duration > .5)) throw new Error('녹음 길이가 0초입니다.');
     const plan = await planParts(src);
-    const r = live = { id, name: file.name.replace(/\.[^.]+$/, ''), duration: src.duration, model: cfg.model, won: 0, want, docs: [], speakers: {}, parts: plan.map(([a, b]) => ({ a, b, state: 'wait' })) };
+    const r = live = { id, name: file.name.replace(/\.[^.]+$/, ''), duration: src.duration, model: cfg.model, second: cfg.second, won: 0, want, docs: [], speakers: {}, parts: plan.map(([a, b]) => ({ a, b, state: 'wait' })) };
     if (!$('view').hidden && !rec) rec = r;
     await db.save(r);
     for (let i = 0; i < plan.length; i++) await db.saveAudio(id, i, await encodePart(src, ...plan[i], p => rec === r && step(.05 + .2 * (i + p) / plan.length, '보내기 좋게 압축하는 중')));
@@ -116,8 +116,8 @@ async function listenAll(r) {
   tick();
   const blobs = {};
   const ask = async (i, second, voices) => {
-    const x = await listen({ ...cfg, model: r.model }, blobs[i], second, voices, r.want?.people.length).finally(() => { done++; tick(); });
-    r.won += costWon(x.usage, r.model);
+    const model = second ? r.second || cfg.second || r.model : r.model, x = await listen({ ...cfg, model }, blobs[i], second, voices, r.want?.people.length).finally(() => { done++; tick(); });
+    r.won += costWon(x.usage, model);
     const raw = parseTranscript(x.text); if (!raw.length) throw new Error('받아쓴 내용이 비어 있습니다.');
     return raw;
   };
@@ -558,9 +558,8 @@ const download = (name, text, type = 'text/plain') => saveBlob(name, new Blob([t
 function settings() {
   const s = db.settings.get(), D = $('settings');
   const key = el('input', { type: 'password', value: s.key, placeholder: 'AIza…', ariaLabel: 'API 키', autocomplete: 'off' });
-  const model = el('select', { ariaLabel: '모델', onchange: () => { db.settings.set({ model: model.value }); price(); } }, ...Object.entries(MODELS).map(([v, n]) => el('option', { value: v, textContent: n, selected: v === s.model })));
-  const twice = el('input', { type: 'checkbox', checked: s.twice, onchange: () => { db.settings.set({ twice: twice.checked }); price(); } });
-  const cost = el('p', { className: 'hint cost' }), price = () => { const p = { pro: model.value.includes('pro'), twice: twice.checked }; cost.textContent = `지금 설정이면 1시간에 회의록까지 ${won(perHour(p))}, 녹취록만 ${won(perHour({ ...p, only: true }))}`; }; price();
+  const way = el('select', { ariaLabel: '듣는 방법', onchange: () => { db.settings.set({ way: way.value }); price(); mode(); } }, ...Object.entries(WAYS).map(([v, w]) => el('option', { value: v, textContent: w.name, selected: v === s.way })));
+  const cost = el('p', { className: 'hint cost' }), price = () => { const p = { way: way.value }; cost.textContent = `1시간에 회의록까지 ${won(perHour(p))}, 녹취록만 ${won(perHour({ ...p, only: true }))}. ${yearly(p)}`; why.textContent = WAYS[way.value].why; }, why = el('p', { className: 'hint' }); price();
   const count = el('p', { className: 'hint' }), show = () => { const c = db.settings.get(), a = db.settings.added(); count.textContent = `기본 용어 ${c.useBase ? db.settings.baseSize() : 0}개 · 내가 더한 용어 ${a.terms.length}개, 고칠 말 ${a.rules.length}개`; }; show(); ready.then(show);
   const formList = el('div'), forms = () => { const F = db.settings.get().forms; formList.replaceChildren(...(F.length ? F.map(f => el('div', { className: 'row' }, el('span', { textContent: f.name }), el('button', { className: 'link', textContent: '보기', onclick: () => { const a = el('textarea', { value: f.body, ariaLabel: f.name, rows: 14 }); openSheet(el('h2', { textContent: f.name }), a, el('div', { className: 'row' }, el('button', { textContent: '저장', onclick: () => { db.settings.set({ forms: db.settings.get().forms.map(x => x.name === f.name ? { name: f.name, body: a.value.trim() } : x) }); close(); forms(); } }), el('button', { className: 'danger', textContent: '양식 지우기', onclick: () => { db.settings.set({ forms: db.settings.get().forms.filter(x => x.name !== f.name) }); close(); forms(); } }), closeBtn())); } }))) : [el('p', { className: 'hint', textContent: '아직 없습니다.' })])); }; forms();
   const file = el('input', { type: 'file', accept: '.tsv,.txt,.json,text/*,application/json', multiple: true, ariaLabel: '용어집·양식·백업 파일', onchange: async () => {
@@ -571,7 +570,7 @@ function settings() {
     el('h3', { textContent: '제미나이 API 키' }), el('p', { className: 'hint' }, '구글 AI Studio에서 만듭니다. 키는 이 휴대폰에만 저장되고, 변환할 때 구글로만 전송됩니다. 다른 사람이 이 앱을 써도 내 요금은 나가지 않습니다. ', el('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener', textContent: '키 만들기' }), ' · ', el('button', { className: 'link', textContent: '만드는 방법 보기', onclick: keys })),
     el('div', { className: 'row' }, key, el('button', { textContent: '저장', onclick: async e => { e.target.disabled = true; const m = await checkKey(key.value.trim()); e.target.disabled = false; if (m) return toast(m); db.settings.set({ key: key.value.trim() }); $('setup').hidden = true; toast('키를 저장했습니다.'); if (await shared()) { $('settings').close(); receive(); } } })),
     el('p', { className: 'hint', textContent: '결제를 설정한 유료 키로 보낸 내용은 구글의 AI 학습에 쓰이지 않습니다. 무료 키는 쓰일 수 있으니 업무 녹음에는 쓰지 마세요.' }), el('button', { className: 'link', textContent: '처리 과정·비용·정보 보호 보기', onclick: how }),
-    el('h3', { textContent: '받아쓰기' }), model, el('p', { className: 'hint', textContent: '보통은 Flash면 충분합니다. Pro는 더 비싸고 느리니, Flash 결과가 많이 틀린 녹음에만 써 보세요.' }), el('label', { className: 'chk' }, twice, '두 번 듣고 비교하기'), el('p', { className: 'hint', textContent: '숫자나 계약이 걸린 회의는 켜세요. 가벼운 회의는 끄면 듣는 비용이 절반이지만, 틀린 곳이 표시되지 않습니다.' }), cost, el('label', { className: 'chk' }, el('input', { type: 'checkbox', checked: s.autosave, onchange: e => db.settings.set({ autosave: e.target.checked }) }), '변환이 끝나면 녹취 원본과 회의록을 파일로 저장하기'), el('p', { className: 'hint', textContent: '앱을 지워도 기록이 남게 하려면 켜 두세요. 폰의 다운로드 폴더에 저장됩니다.' }),
+    el('h3', { textContent: '듣는 방법' }), way, why, cost, el('label', { className: 'chk' }, el('input', { type: 'checkbox', checked: s.autosave, onchange: e => db.settings.set({ autosave: e.target.checked }) }), '변환이 끝나면 녹취 원본과 회의록을 파일로 저장하기'), el('p', { className: 'hint', textContent: '앱을 지워도 기록이 남게 하려면 켜 두세요. 폰의 다운로드 폴더에 저장됩니다.' }),
     el('h3', { textContent: '파일 불러오기' }), el('p', { className: 'hint', textContent: '용어집, 정리 양식, 백업 파일을 알아서 구분합니다. 다른 앱에서 두번듣기로 공유해도 됩니다.' }), file,
     el('h3', { textContent: '정리 양식' }), el('p', { className: 'hint', textContent: '회사 보고 양식처럼 정해진 틀로 자주 정리할 때 씁니다. 변환 전이나 더보기에서 고릅니다.' }), formList,
     el('h3', { textContent: '용어집' }), count, el('p', { className: 'hint', textContent: '원전·EPC 기본 용어집이 들어 있어 바로 쓸 수 있습니다. 함께 일하는 사람 이름이나 자꾸 틀리는 말만 더하세요. 용어 목록은 제미나이로 전송됩니다.' }), el('label', { className: 'chk' }, el('input', { type: 'checkbox', checked: s.useBase, onchange: e => { db.settings.set({ useBase: e.target.checked }); show(); } }), '기본 용어집 사용하기'), el('p', { className: 'hint', textContent: '원전·건설과 상관없는 회의가 대부분이면 끄세요.' }),

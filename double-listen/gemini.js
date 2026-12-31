@@ -1,8 +1,15 @@
 // 제미나이 호출. 키는 요청 머리글로만 보내고 다른 곳에는 전달하지 않는다.
 const HOST = 'https://generativelanguage.googleapis.com/v1beta/';
 const PROMPT = '이 녹음을 처음부터 끝까지 들리는 그대로 받아 적어라. 한국어와 영어가 섞일 수 있으며, 영어로 말한 문장은 영어로 적는다. 요약하거나 번역하지 마라. 형식: 한 줄에 [mm:ss] 화자N: 내용. 안 들리는 부분은 추측하지 말고 [불명확: 후보]로 적어라.';
-export const FLASH = 'gemini-3.8-flash';
-export const MODELS = { [FLASH]: 'Flash (추천)', 'gemini-3.1-pro-preview': 'Pro (느리고 비쌈)' };
+export const FLASH = 'gemini-3.8-flash', LITE = 'gemini-3.5-flash-lite', PRO = 'gemini-3.1-pro-preview';
+/** 듣는 방법: 이름, 언제 쓰나, 첫 번째·두 번째로 듣는 모델 */
+export const WAYS = {
+  mix: { name: '균형 있게 (추천)', why: '좋은 모델과 싼 모델이 한 번씩 듣고 비교합니다. 대부분의 회의에 알맞습니다.', by: [FLASH, LITE] },
+  best: { name: '가장 꼼꼼하게', why: '좋은 모델이 두 번 듣습니다. 금액이나 계약이 걸린 중요한 회의에 쓰세요.', by: [FLASH, FLASH] },
+  lite: { name: '가장 싸게', why: '싼 모델이 두 번 듣습니다. 두 사람 통화나 가벼운 회의에 쓰세요. 사람이 많으면 누가 말했는지 잘 구분하지 못합니다.', by: [LITE, LITE] },
+  once: { name: '한 번만 듣기', why: '좋은 모델이 한 번만 듣습니다. 틀린 곳이 노랗게 표시되지 않습니다.', by: [FLASH] },
+  pro: { name: 'Pro로 두 번', why: '느리고 가장 비쌉니다. 다른 방법으로 많이 틀린 녹음에만 써 보세요.', by: [PRO, PRO] },
+};
 // 낮은 단계로도 받아쓰기 결과는 같고 시간과 비용이 절반 가까이 준다
 const THINK = { thinkingConfig: { thinkingLevel: 'low' } };
 const S = { type: 'STRING' }, REFS = { type: 'ARRAY', items: { type: 'INTEGER' } }, obj = (properties, required) => ({ type: 'OBJECT', properties, required }), arr = items => ({ type: 'ARRAY', items });
@@ -36,6 +43,17 @@ async function call(cfg, body, tries = 4) {
 }
 
 const sound = async blob => ({ inlineData: { mimeType: blob.type === 'audio/mpeg' ? 'audio/mp3' : blob.type, data: await b64(blob) } });
+// 싼 모델은 글로 받으면 화자를 빼먹어서, 칸이 정해진 모양으로 받는다
+const SPEECH = arr(obj({ t: S, speaker: { type: 'INTEGER' }, text: S }, ['t', 'speaker', 'text']));
+const CELLS = ' 단, 답은 한 줄 형식 대신 항목 배열로 쓴다. 말하는 사람이 바뀔 때마다 항목을 새로 만들고, t에는 mm:ss, speaker에는 화자 번호(같은 목소리는 항상 같은 번호, 1부터), text에는 말한 내용만 쓴다.';
+/** 항목 배열을 앱이 읽는 글로 바꾼다. 시각을 [00:05]나 5처럼 줘도 읽고, 없으면 앞 시각을 쓴다 */
+export function cellsText(L) {
+  let last = '00:00'; const two = n => String(n).padStart(2, '0');
+  return L.filter(l => String(l.text ?? '').trim()).map(l => {
+    const s = String(l.t ?? ''), m = s.match(/(?:\d+:)?\d+:\d\d/)?.[0], n = m ? NaN : parseFloat(s.replace(/[^\d.]/g, '')); last = m || (n >= 0 ? `${two(Math.floor(n / 60))}:${two(Math.floor(n % 60))}` : last);
+    return `[${last}] 화자${l.speaker > 0 ? l.speaker : 1}: ${String(l.text).replace(/\s+/g, ' ')}`;
+  }).join('\n');
+}
 /** 압축한 소리 조각을 받아쓴다. second = 두 번째 듣기, voices = 같은 회의의 목소리 견본 [{s, blob}] */
 export async function listen(cfg, blob, second, voices = [], people = 0) {
   const hint = people > 1 ? [{ text: `이 회의의 참석자는 ${people}명이다.` }] : [];
@@ -44,7 +62,10 @@ export async function listen(cfg, blob, second, voices = [], people = 0) {
     for (const v of voices) hint.push({ text: `화자${v.s}의 목소리 견본:` }, await sound(v.blob));
     hint.push({ text: `이제 받아 적을 녹음이다. 견본과 같은 목소리는 같은 화자 번호로 적고, 견본에 없는 목소리는 화자${Math.max(...voices.map(v => +v.s)) + 1}부터 새 번호를 붙여라. 시간은 이 녹음의 시작을 00:00으로 한다.` });
   }
-  return call(cfg, { contents: [{ role: 'user', parts: [{ text: PROMPT }, ...hint, await sound(blob)] }], generationConfig: { ...THINK, maxOutputTokens: 65000, ...(second ? {} : { temperature: 0 }) } });
+  const lite = cfg.model.includes('lite'), body = { contents: [{ role: 'user', parts: [{ text: PROMPT + (lite ? CELLS : '') }, ...hint, await sound(blob)] }], generationConfig: { ...THINK, maxOutputTokens: 65000, ...(second ? {} : { temperature: 0 }), ...(lite ? { responseMimeType: 'application/json', responseSchema: SPEECH } : {}) } };
+  const r = await call(cfg, body); if (!lite) return r;
+  let L; try { L = JSON.parse(r.text); } catch { if (/^\s*\[\d+:\d\d/.test(r.text)) return r; throw new Error('받아쓴 결과가 중간에 끊겼습니다.'); } // 글 모양으로 답했으면 그대로 쓴다
+  return { ...r, text: cellsText(L) };
 }
 
 /** 이름·고유명사만 고치자고 제안받는다. 실제로 고칠지는 core.applyPatches가 검사한다. */
@@ -180,7 +201,7 @@ export async function checkKey(key) {
 // 100만 토큰당 달러(입력, 출력)와 환율. 구글 문서 기준(2026-12 확인). Flash는 2027년 1월 1일부터 두 배다
 export const flashUp = (d = new Date()) => d >= new Date(2027, 0, 1) ? 2 : 1;
 export function costWon(u, model, when) {
-  const k = flashUp(when), [a, t, o] = model.includes('pro') ? [2, 2, 12] : [.75 * k, .75 * k, 3.75 * k];
+  const k = flashUp(when), [a, t, o] = model.includes('pro') ? [2, 2, 12] : model.includes('lite') ? [.3, .3, 2.5] : [.75 * k, .75 * k, 3.75 * k];
   const audio = (u.promptTokensDetails || []).filter(d => d.modality === 'AUDIO').reduce((n, d) => n + d.tokenCount, 0);
   return (audio * a + ((u.promptTokenCount || 0) - audio) * t + ((u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) * o) / 1e6 * 1450;
 }
